@@ -62,7 +62,10 @@ export function createOpenAiCompatibleProvider({
   if (typeof baseUrl !== 'string' || baseUrl === '') {
     throw new TypeError('baseUrl is required');
   }
-  const root = baseUrl.replace(/\/+$/, '');
+  let root = baseUrl;
+  while (root.endsWith('/')) {
+    root = root.slice(0, -1);
+  }
 
   const request = async (path, init) => {
     const response = await fetchImpl(`${root}${path}`, {

@@ -34,4 +34,3 @@ export { ChatRequestError } from './chat-completion.js';
 export { createEchoProvider } from './providers/echo.js';
 export { createOpenAiCompatibleProvider } from './providers/openai-compatible.js';
 export { createProviderRegistry } from './providers/registry.js';
-export { createApiServer, startServer } from './server.js';

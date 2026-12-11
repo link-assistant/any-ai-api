@@ -1,10 +1,7 @@
 import { describe, it, expect } from 'test-anywhere';
 
-import {
-  createEchoProvider,
-  createProviderRegistry,
-  startServer,
-} from '../src/index.js';
+import { createEchoProvider, createProviderRegistry } from '../src/index.js';
+import { startServer } from '../src/server.js';
 
 async function withServer(registry, run) {
   const started = await startServer({ registry, port: 0, host: '127.0.0.1' });

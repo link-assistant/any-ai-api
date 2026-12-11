@@ -30,8 +30,8 @@ validated end to end with npm trusted publishing.
 import {
   createEchoProvider,
   createProviderRegistry,
-  startServer,
 } from '@link-foundation/example-package-name';
+import { startServer } from '@link-foundation/example-package-name/server';
 
 const registry = createProviderRegistry([createEchoProvider()]);
 const server = await startServer({ registry, port: 3000 });
@@ -56,8 +56,8 @@ the `openai-compatible` provider pointed at an official API endpoint:
 import {
   createOpenAiCompatibleProvider,
   createProviderRegistry,
-  startServer,
 } from '@link-foundation/example-package-name';
+import { startServer } from '@link-foundation/example-package-name/server';
 
 const registry = createProviderRegistry([
   createOpenAiCompatibleProvider({
