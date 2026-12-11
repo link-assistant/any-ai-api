@@ -32,9 +32,13 @@ function createPrettierBins(dependencies) {
     '#!/bin/sh\nexec node "$(dirname "$0")/../prettier/bin/prettier.cjs" "$@"\n',
     { mode: 0o755 }
   );
+  // npm exec runs the bin by bare name through cmd.exe, so %~dp0 expands to
+  // empty and a %~dp0-relative path resolves against the fixture cwd instead
+  // of .bin. Bake the absolute formatter path so the shim is cwd-independent.
+  const prettierCjs = join(dependencies, 'prettier', 'bin', 'prettier.cjs');
   writeFileSync(
     join(bin, 'prettier.cmd'),
-    '@echo off\r\nnode "%~dp0..\\prettier\\bin\\prettier.cjs" %*\r\n'
+    `@echo off\r\nnode "${prettierCjs}" %*\r\n`
   );
 }
 
