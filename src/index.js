@@ -1,6 +1,9 @@
 /**
- * Example module entry point
- * Replace this with your actual implementation
+ * any-ai-api module entry point.
+ *
+ * Serves an OpenAI-compatible chat completions API backed by pluggable AI
+ * providers. The original template helpers (`add`, `multiply`, `delay`) are
+ * kept so existing examples and tests continue to work during the transition.
  */
 
 /**
@@ -26,3 +29,9 @@ export const multiply = (a, b) => a * b;
  */
 export const delay = (ms) =>
   new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+
+export { ChatRequestError } from './chat-completion.js';
+export { createEchoProvider } from './providers/echo.js';
+export { createOpenAiCompatibleProvider } from './providers/openai-compatible.js';
+export { createProviderRegistry } from './providers/registry.js';
+export { createApiServer, startServer } from './server.js';

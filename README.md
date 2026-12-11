@@ -1,6 +1,9 @@
-# js-ai-driven-development-pipeline-template
+# any-ai-api
 
-A comprehensive template for AI-driven JavaScript/TypeScript development with full CI/CD pipeline support.
+An OpenAI-compatible chat completions API with pluggable AI providers. This is
+the first increment of the [any-ai-api product](https://github.com/link-assistant/any-ai-api/issues/7),
+built on a comprehensive template for AI-driven JavaScript/TypeScript
+development with full CI/CD pipeline support.
 
 This repository publishes the real test package
 `@link-foundation/example-package-name` so the template release pipeline is
@@ -8,6 +11,8 @@ validated end to end with npm trusted publishing.
 
 ## Features
 
+- **OpenAI-compatible API**: `GET /v1/models` and `POST /v1/chat/completions` so existing OpenAI clients work unchanged
+- **Pluggable providers**: A provider registry with a deterministic offline `echo` provider and an `openai-compatible` upstream provider
 - **Multi-runtime support**: Works with Bun, Node.js, and Deno
 - **Universal testing**: Uses [test-anywhere](https://github.com/link-foundation/test-anywhere) for cross-runtime tests
 - **Automated releases**: Changesets-based versioning with GitHub Actions
@@ -18,6 +23,50 @@ validated end to end with npm trusted publishing.
 - **Broken link checks**: Automated link validation with [lychee](https://github.com/lycheeverse/lychee-action) and Web Archive fallback suggestions
 
 ## Quick Start
+
+### Run the Chat Completions API
+
+```js
+import {
+  createEchoProvider,
+  createProviderRegistry,
+  startServer,
+} from '@link-foundation/example-package-name';
+
+const registry = createProviderRegistry([createEchoProvider()]);
+const server = await startServer({ registry, port: 3000 });
+console.log(`Listening on ${server.baseUrl}`);
+```
+
+Then talk to it with any OpenAI-compatible client:
+
+```bash
+curl http://127.0.0.1:3000/v1/models
+
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model": "echo", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+The `echo` provider replies with the last message, so it is useful for
+development and tests without any network access. To serve real models, add
+the `openai-compatible` provider pointed at an official API endpoint:
+
+```js
+import {
+  createOpenAiCompatibleProvider,
+  createProviderRegistry,
+  startServer,
+} from '@link-foundation/example-package-name';
+
+const registry = createProviderRegistry([
+  createOpenAiCompatibleProvider({
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: process.env.OPENAI_API_KEY,
+  }),
+]);
+const server = await startServer({ registry, port: 3000 });
+```
 
 ### Using This Template
 
@@ -58,6 +107,51 @@ npm run example:desktop:package
 node bin/example-package-name.js add 2 3
 ```
 
+## Chat Completions API
+
+The server exposes the two OpenAI endpoints clients expect:
+
+| Route                  | Method | Description                                                                 |
+| ---------------------- | ------ | --------------------------------------------------------------------------- |
+| `/v1/models`           | GET    | Lists the models served by every registered provider                        |
+| `/v1/chat/completions` | POST   | Runs a chat completion against the provider that serves the requested model |
+
+Requests and responses follow the OpenAI shapes: a chat request carries
+`model` and `messages` (plus optional `temperature`, `top_p`, and
+`max_tokens`), and a completion response carries `id`, `object`, `created`,
+`model`, `choices`, and `usage`. Errors use the OpenAI error shape with a
+`type` such as `invalid_request_error`, `model_not_found`, or `api_error`.
+
+### Providers
+
+A provider is any object with a `name`, a `models` list (or an async
+`listModels()` discovery method), and a `chatCompletion(request)` method.
+Two providers ship with the package:
+
+- **`echo`** (`createEchoProvider`): deterministic and offline. Replies with
+  the last message and reports token estimates derived from message length.
+  Serves the `echo` model by default; pass `models` to serve more names.
+- **`openai-compatible`** (`createOpenAiCompatibleProvider`): proxies to any
+  endpoint that speaks the OpenAI protocol (OpenAI, DeepSeek, and other
+  compatible gateways or local servers). Accepts `baseUrl`, optional `apiKey`
+  (sent as a bearer token), optional extra `headers`, and either a static
+  `models` list or upstream model discovery via `GET /models`.
+
+> **Terms-of-service warning**: point the `openai-compatible` provider only
+> at endpoints you are allowed to use, ideally official API access. Driving a
+> provider's website (for example by scraping DeepSeek or Yandex Alice pages)
+> without permission can violate its terms of service and is out of scope for
+> this package.
+
+## Roadmap
+
+Deferred from the initial version of the product issue:
+
+- Web-based integrations for providers without an official API (with the
+  terms-of-service caveats above)
+- Telegram bot front ends
+- Integration with the agent-commander ecosystem
+
 ## Project Structure
 
 ```
@@ -70,7 +164,10 @@ node bin/example-package-name.js add 2 3
 ├── scripts/              # Build and release scripts
 ├── src/                  # Source code
 │   ├── index.js          # Main entry point
-│   └── index.d.ts        # TypeScript definitions
+│   ├── index.d.ts        # TypeScript definitions
+│   ├── server.js         # OpenAI-compatible HTTP server
+│   ├── chat-completion.js # Request validation and response shaping
+│   └── providers/        # Registry, echo, and openai-compatible providers
 ├── tests/                # Test files
 ├── .eslintrc.js          # ESLint configuration
 ├── .prettierrc           # Prettier configuration
@@ -289,6 +386,26 @@ The link checker workflow (`.github/workflows/links.yml`) validates all links in
 Add regex patterns to `.lycheeignore` to exclude URLs from checks (e.g., local dev URLs, example.com, known rate-limited sites).
 
 ## Configuration
+
+### API Server and Providers
+
+`startServer` accepts:
+
+| Option     | Default     | Description                                           |
+| ---------- | ----------- | ----------------------------------------------------- |
+| `registry` | required    | Provider registry created by `createProviderRegistry` |
+| `port`     | `3000`      | Port to bind; `0` picks a free ephemeral port         |
+| `host`     | `127.0.0.1` | Hostname to bind; use `0.0.0.0` to expose publicly    |
+
+`createOpenAiCompatibleProvider` accepts:
+
+| Option    | Description                                                              |
+| --------- | ------------------------------------------------------------------------ |
+| `baseUrl` | Endpoint root, e.g. `https://api.openai.com/v1` (required)               |
+| `apiKey`  | Bearer token sent as the `Authorization` header                          |
+| `headers` | Extra request headers                                                    |
+| `models`  | Static model list; when omitted, models are discovered via `GET /models` |
+| `fetch`   | fetch implementation, useful for testing                                 |
 
 ### Updating Package Name
 
