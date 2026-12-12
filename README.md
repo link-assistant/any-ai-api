@@ -1,6 +1,11 @@
-# js-ai-driven-development-pipeline-template
+# any-ai-api
 
-A comprehensive template for AI-driven JavaScript/TypeScript development with full CI/CD pipeline support.
+An OpenAI-compatible API (chat completions and responses) with pluggable AI
+providers, giving users without API credentials programmatic access to AI
+models. This is the first increment of the
+[any-ai-api product](https://github.com/link-assistant/any-ai-api/issues/7),
+built on a comprehensive template for AI-driven JavaScript/TypeScript
+development with full CI/CD pipeline support.
 
 This repository publishes the real test package
 `@link-foundation/example-package-name` so the template release pipeline is
@@ -8,6 +13,8 @@ validated end to end with npm trusted publishing.
 
 ## Features
 
+- **OpenAI-compatible API**: `GET /v1/models`, `POST /v1/chat/completions`, and `POST /v1/responses` so existing OpenAI clients work unchanged
+- **Pluggable providers**: A provider registry with a deterministic offline `echo` provider, an `openai-compatible` upstream provider, and a `web-access` provider that drives a provider's website through a real browser
 - **Multi-runtime support**: Works with Bun, Node.js, and Deno
 - **Universal testing**: Uses [test-anywhere](https://github.com/link-foundation/test-anywhere) for cross-runtime tests
 - **Automated releases**: Changesets-based versioning with GitHub Actions
@@ -18,6 +25,50 @@ validated end to end with npm trusted publishing.
 - **Broken link checks**: Automated link validation with [lychee](https://github.com/lycheeverse/lychee-action) and Web Archive fallback suggestions
 
 ## Quick Start
+
+### Run the Chat Completions API
+
+```js
+import {
+  createEchoProvider,
+  createProviderRegistry,
+} from '@link-foundation/example-package-name';
+import { startServer } from '@link-foundation/example-package-name/server';
+
+const registry = createProviderRegistry([createEchoProvider()]);
+const server = await startServer({ registry, port: 3000 });
+console.log(`Listening on ${server.baseUrl}`);
+```
+
+Then talk to it with any OpenAI-compatible client:
+
+```bash
+curl http://127.0.0.1:3000/v1/models
+
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model": "echo", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+The `echo` provider replies with the last message, so it is useful for
+development and tests without any network access. To serve real models, add
+the `openai-compatible` provider pointed at an official API endpoint:
+
+```js
+import {
+  createOpenAiCompatibleProvider,
+  createProviderRegistry,
+} from '@link-foundation/example-package-name';
+import { startServer } from '@link-foundation/example-package-name/server';
+
+const registry = createProviderRegistry([
+  createOpenAiCompatibleProvider({
+    baseUrl: 'https://api.openai.com/v1',
+    apiKey: process.env.OPENAI_API_KEY,
+  }),
+]);
+const server = await startServer({ registry, port: 3000 });
+```
 
 ### Using This Template
 
@@ -58,6 +109,156 @@ npm run example:desktop:package
 node bin/example-package-name.js add 2 3
 ```
 
+## OpenAI-Compatible API
+
+The server exposes the OpenAI endpoints clients expect:
+
+| Route                  | Method | Description                                                                             |
+| ---------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `/v1/models`           | GET    | Lists the models served by every registered provider                                    |
+| `/v1/chat/completions` | POST   | Runs a chat completion against the provider that serves the requested model             |
+| `/v1/responses`        | POST   | Runs the Responses dialect (`input` in, response object out) through the same providers |
+
+Requests and responses follow the OpenAI shapes: a chat request carries
+`model` and `messages` (plus optional `temperature`, `top_p`, and
+`max_tokens`), and a completion response carries `id`, `object`, `created`,
+`model`, `choices`, and `usage`. A responses request carries `model` and
+`input` (a string or a list of input items, plus optional `instructions`,
+`temperature`, `top_p`, and `max_output_tokens`) and replies with the
+`response` object carrying `output` messages. Errors use the OpenAI error
+shape with a `type` such as `invalid_request_error`, `model_not_found`, or
+`api_error`.
+
+### Providers
+
+A provider is any object with a `name`, a `models` list (or an async
+`listModels()` discovery method), and a `chatCompletion(request)` method.
+Three providers ship with the package:
+
+- **`echo`** (`createEchoProvider`): deterministic and offline. Replies with
+  the last message and reports token estimates derived from message length.
+  Serves the `echo` model by default; pass `models` to serve more names.
+- **`openai-compatible`** (`createOpenAiCompatibleProvider`): proxies to any
+  endpoint that speaks the OpenAI protocol (OpenAI, DeepSeek, and other
+  compatible gateways or local servers). Accepts `baseUrl`, optional `apiKey`
+  (sent as a bearer token), optional extra `headers`, and either a static
+  `models` list or upstream model discovery via `GET /models`.
+- **`web-access`** (`createWebAccessProvider`): serves models through an
+  injected `ask(prompt)` function, so any website-driven answer source can be
+  plugged in. Pair it with `launchWebAccessSession` to drive a real browser
+  (see below).
+
+> **Always prefer direct API access.** Every provider here is a fallback for
+> users who lack API credentials. If you can get an official API key — from
+> the provider, or through a gateway such as the
+> [link-assistant router](https://github.com/link-assistant) — use it instead.
+> Direct API access is faster, more reliable, and unambiguously within the
+> provider's terms.
+>
+> **Free tiers first.** Many providers offer free API tiers, free credits for
+> new accounts, or very cheap entry-level models, and open-weight models can
+> be served locally at no cost. Check those before reaching for the
+> web-access path: a free API key gives you the same OpenAI-compatible
+> surface this package speaks, with no browser, no bot detection, and no
+> terms-of-service grey area.
+
+> **Terms-of-service warning — you are responsible.** Driving a provider's
+> website (for example DeepSeek, Yandex Alice, or Google AI Mode) with a real
+> browser can violate that site's terms of service, and automated access may
+> trip bot detection. This package provides the mechanism, not permission:
+> you are responsible for checking the site's terms and for fair use. The
+> product never bypasses CAPTCHAs or logins — a human solves those in the
+> headed browser window, and the session then automates everything else.
+
+### Web access through a real browser
+
+`launchWebAccessSession` starts a real Chrome-family browser via
+[browser-commander](https://www.npmjs.com/package/browser-commander) and
+returns a session that types a prompt into a chat site's composer and reads
+the newest answer back:
+
+```js
+import {
+  createProviderRegistry,
+  createWebAccessProvider,
+  launchWebAccessSession,
+} from '@link-foundation/example-package-name';
+import { startServer } from '@link-foundation/example-package-name/server';
+
+const session = await launchWebAccessSession({
+  site: {
+    url: 'https://chat.example.com',
+    composer: 'textarea#prompt',
+    submit: 'button[type=submit]',
+    answer: '.message.assistant',
+    answerTimeout: 60000,
+  },
+  // headless defaults to false: a headed window lets a human solve
+  // logins and CAPTCHAs once; userDataDir keeps the login afterwards.
+  userDataDir: './.profile',
+});
+
+const registry = createProviderRegistry([
+  createWebAccessProvider({ name: 'example-web', ask: session.ask }),
+]);
+const server = await startServer({ registry, port: 3000 });
+```
+
+The browser launches with browser-commander's `basic-password-store`
+restriction by default, so Chrome keeps cookie keys unencrypted instead of
+contacting libsecret/KWallet — no unlock dialog can stall automation on a
+fresh desktop. Pass `restrictions: []` to opt out or add other restriction
+ids. `headless: true` runs without a window (useful in CI); the default is
+headed so a human can complete logins and CAPTCHAs in the window.
+
+The answer selector must match the accumulated assistant messages on the
+page; the session counts matches before submitting, waits for the count to
+grow, and reads the newest one. Sites that replace messages instead of
+appending them should pass a custom `readAnswer` extractor.
+
+### Router integration
+
+The `openai-compatible` provider needs no special code for the
+[link-assistant router](https://github.com/link-assistant): point it at the
+router's canonical route and use your `la_sk_…` token (for example from
+`LINK_ASSISTANT_TOKEN`):
+
+```js
+createOpenAiCompatibleProvider({
+  baseUrl: 'https://<router-host>/api/services/openai/v1',
+  apiKey: process.env.LINK_ASSISTANT_TOKEN,
+});
+```
+
+The router also serves a Responses dialect at
+`/api/services/codex/v1`, which this package's own `/v1/responses` route can
+front with the same provider.
+
+### Testing the web-access path
+
+Real-site behaviour depends on the target site and on bot detection, so the
+end-to-end test replays a chat site with a locally served page instead of
+touching any provider website — CI never reaches Google or any AI site
+directly. Run it locally with:
+
+```bash
+# Headed by default; needs browser-commander + an engine installed and a
+# Chrome-family browser on the machine:
+WEB_ACCESS_E2E=1 npm test
+# Headless variant:
+WEB_ACCESS_E2E=1 WEB_ACCESS_E2E_HEADLESS=1 npm test
+```
+
+Without `WEB_ACCESS_E2E=1` the test registers as a visible skip, so the
+default suite and CI stay green without a browser.
+
+## Roadmap
+
+Deferred from the initial version of the product issue:
+
+- Telegram bot front ends
+- Integration with the agent-commander ecosystem
+
 ## Project Structure
 
 ```
@@ -70,7 +271,12 @@ node bin/example-package-name.js add 2 3
 ├── scripts/              # Build and release scripts
 ├── src/                  # Source code
 │   ├── index.js          # Main entry point
-│   └── index.d.ts        # TypeScript definitions
+│   ├── index.d.ts        # TypeScript definitions
+│   ├── server.js         # OpenAI-compatible HTTP server
+│   ├── server.d.ts       # Server entry TypeScript definitions
+│   ├── chat-completion.js # Chat completions validation and shaping
+│   ├── responses.js      # Responses API validation and shaping
+│   └── providers/        # Registry, echo, openai-compatible, web-access
 ├── tests/                # Test files
 ├── .eslintrc.js          # ESLint configuration
 ├── .prettierrc           # Prettier configuration
@@ -289,6 +495,46 @@ The link checker workflow (`.github/workflows/links.yml`) validates all links in
 Add regex patterns to `.lycheeignore` to exclude URLs from checks (e.g., local dev URLs, example.com, known rate-limited sites).
 
 ## Configuration
+
+### API Server and Providers
+
+`startServer` accepts:
+
+| Option     | Default     | Description                                           |
+| ---------- | ----------- | ----------------------------------------------------- |
+| `registry` | required    | Provider registry created by `createProviderRegistry` |
+| `port`     | `3000`      | Port to bind; `0` picks a free ephemeral port         |
+| `host`     | `127.0.0.1` | Hostname to bind; use `0.0.0.0` to expose publicly    |
+
+`createOpenAiCompatibleProvider` accepts:
+
+| Option    | Description                                                              |
+| --------- | ------------------------------------------------------------------------ |
+| `baseUrl` | Endpoint root, e.g. `https://api.openai.com/v1` (required)               |
+| `apiKey`  | Bearer token sent as the `Authorization` header                          |
+| `headers` | Extra request headers                                                    |
+| `models`  | Static model list; when omitted, models are discovered via `GET /models` |
+| `fetch`   | fetch implementation, useful for testing                                 |
+
+`createWebAccessProvider` accepts:
+
+| Option   | Description                                                    |
+| -------- | -------------------------------------------------------------- | ----------------------------------------------- |
+| `name`   | Provider name clients address by model (required)              |
+| `models` | Static model list (required unless the site exposes discovery) |
+| `ask`    | `(prompt) => Promise<string                                    | { content, finishReason?, usage? }>` (required) |
+
+`launchWebAccessSession` accepts:
+
+| Option         | Default                    | Description                                                                                  |
+| -------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| `site`         | required                   | `url`, `composer`, optional `submit`, `answer`/`readAnswer`, `readyTimeout`, `answerTimeout` |
+| `engine`       | `playwright`               | browser-commander engine                                                                     |
+| `channel`      | `chrome`                   | Installed Chrome-family channel                                                              |
+| `headless`     | `false`                    | Headed by default so a human can solve logins and CAPTCHAs in the window                     |
+| `userDataDir`  | browser-commander default  | Persistent profile so a login survives restarts                                              |
+| `restrictions` | `['basic-password-store']` | browser-commander launch restrictions; `[]` opts out of the KWallet bypass                   |
+| `verbose`      | `false`                    | browser-commander verbose logging                                                            |
 
 ### Updating Package Name
 
