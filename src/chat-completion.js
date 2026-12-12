@@ -6,7 +6,7 @@
  * clients can talk to any registered provider unchanged.
  */
 
-const ROLES = ['system', 'developer', 'user', 'assistant', 'tool'];
+export const ROLES = ['system', 'developer', 'user', 'assistant', 'tool'];
 
 /**
  * Error for client requests that cannot be served. Carries the HTTP status
@@ -34,7 +34,7 @@ function validateMessage(message, index) {
   }
 }
 
-function validateFiniteNumber(body, field) {
+export function validateFiniteNumber(body, field) {
   if (body[field] === undefined) {
     return undefined;
   }

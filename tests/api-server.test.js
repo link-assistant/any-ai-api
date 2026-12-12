@@ -24,6 +24,14 @@ function postChat(baseUrl, body) {
   });
 }
 
+function postResponses(baseUrl, body) {
+  return fetch(`${baseUrl}/v1/responses`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
 describe('GET /v1/models', () => {
   it('lists the models of every registered provider', async () => {
     await withServer(echoRegistry(), async ({ baseUrl }) => {
@@ -170,6 +178,94 @@ describe('POST /v1/chat/completions', () => {
       const payload = await response.json();
       expect(payload.error.type).toBe('api_error');
       expect(payload.error.message).toContain('upstream exploded');
+    });
+  });
+});
+
+describe('POST /v1/responses', () => {
+  it('echoes a string input in the OpenAI response shape', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, {
+        model: 'echo',
+        instructions: 'You are helpful.',
+        input: 'Hello there',
+      });
+      expect(response.status).toBe(200);
+      const payload = await response.json();
+      expect(payload.object).toBe('response');
+      expect(payload.model).toBe('echo');
+      expect(payload.id.startsWith('resp_')).toBe(true);
+      expect(payload.status).toBe('completed');
+      expect(payload.output.length).toBe(1);
+      expect(payload.output[0].type).toBe('message');
+      expect(payload.output[0].role).toBe('assistant');
+      expect(payload.output[0].content).toEqual([
+        { type: 'output_text', text: 'Hello there', annotations: [] },
+      ]);
+    });
+  });
+
+  it('accepts an array of input items and replies with the last one', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, {
+        model: 'echo',
+        input: [
+          { role: 'system', content: 'Be brief.' },
+          { role: 'user', content: 'Summarize' },
+        ],
+      });
+      expect(response.status).toBe(200);
+      const payload = await response.json();
+      expect(payload.output[0].content[0].text).toBe('Summarize');
+    });
+  });
+
+  it('maps usage into the responses token fields', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, {
+        model: 'echo',
+        input: 'hi',
+      });
+      const payload = await response.json();
+      expect(payload.usage.input_tokens).toBeGreaterThan(0);
+      expect(payload.usage.output_tokens).toBeGreaterThan(0);
+      expect(payload.usage.total_tokens).toBe(
+        payload.usage.input_tokens + payload.usage.output_tokens
+      );
+    });
+  });
+
+  it('rejects a request without a model', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, { input: 'hi' });
+      expect(response.status).toBe(400);
+      const payload = await response.json();
+      expect(payload.error.type).toBe('invalid_request_error');
+      expect(payload.error.message).toContain('model');
+    });
+  });
+
+  it('rejects an empty input', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, {
+        model: 'echo',
+        input: '',
+      });
+      expect(response.status).toBe(400);
+      const payload = await response.json();
+      expect(payload.error.message).toContain('input');
+    });
+  });
+
+  it('rejects an unknown model', async () => {
+    await withServer(echoRegistry(), async ({ baseUrl }) => {
+      const response = await postResponses(baseUrl, {
+        model: 'does-not-exist',
+        input: 'hi',
+      });
+      expect(response.status).toBe(400);
+      const payload = await response.json();
+      expect(payload.error.type).toBe('model_not_found');
     });
   });
 });

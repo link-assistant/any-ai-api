@@ -164,3 +164,38 @@ describe('openai-compatible provider', () => {
     expect(provider.listModels).toBe(undefined);
   });
 });
+
+describe('openai-compatible provider against a router gateway', () => {
+  const routerBase = 'https://router.example.internal/api/services/openai/v1';
+
+  it('posts chat completions to the router canonical route', async () => {
+    const { fetchImpl, calls } = recordingFetch(chatPayload);
+    const provider = createOpenAiCompatibleProvider({
+      baseUrl: routerBase,
+      apiKey: 'la_sk_test_token',
+      fetch: fetchImpl,
+    });
+    const result = await provider.chatCompletion(chatRequest);
+    expect(result.content).toBe('Hello from upstream');
+    expect(calls[0].url).toBe(`${routerBase}/chat/completions`);
+    expect(calls[0].options.headers.authorization).toBe(
+      'Bearer la_sk_test_token'
+    );
+  });
+
+  it('discovers the router catalog from the canonical /models route', async () => {
+    const { fetchImpl, calls } = recordingFetch({
+      data: [{ id: 'deepseek/deepseek-chat' }, { id: 'openai/gpt-4o-mini' }],
+    });
+    const provider = createOpenAiCompatibleProvider({
+      baseUrl: routerBase,
+      apiKey: 'la_sk_test_token',
+      fetch: fetchImpl,
+    });
+    expect(await provider.listModels()).toEqual([
+      'deepseek/deepseek-chat',
+      'openai/gpt-4o-mini',
+    ]);
+    expect(calls[0].url).toBe(`${routerBase}/models`);
+  });
+});

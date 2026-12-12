@@ -1,9 +1,10 @@
 /**
  * OpenAI-compatible HTTP API server.
  *
- * Exposes `GET /v1/models` and `POST /v1/chat/completions` backed by any
- * registered provider. Uses only Node built-ins available on Node.js, Bun,
- * and Deno, so the same server runs on all three runtimes.
+ * Exposes `GET /v1/models`, `POST /v1/chat/completions`, and
+ * `POST /v1/responses` backed by any registered provider. Uses only Node
+ * built-ins available on Node.js, Bun, and Deno, so the same server runs on
+ * all three runtimes.
  */
 
 import { createServer } from 'node:http';
@@ -14,6 +15,11 @@ import {
   createCompletionId,
   validateChatRequest,
 } from './chat-completion.js';
+import {
+  buildResponsesResponse,
+  createResponseId,
+  validateResponsesRequest,
+} from './responses.js';
 import {
   listProviderModels,
   resolveModelProvider,
@@ -74,7 +80,12 @@ async function listModelsPayload(registry) {
   return { object: 'list', data };
 }
 
-async function handleChatCompletion(request, response, registry) {
+async function completeWithProvider(
+  request,
+  response,
+  registry,
+  { validate, buildResponse, createId }
+) {
   let body;
   try {
     body = await parseJsonBody(request);
@@ -85,7 +96,7 @@ async function handleChatCompletion(request, response, registry) {
 
   let chatRequest;
   try {
-    chatRequest = validateChatRequest(body);
+    chatRequest = validate(body);
   } catch (error) {
     sendError(response, 400, error.message);
     return;
@@ -118,8 +129,8 @@ async function handleChatCompletion(request, response, registry) {
   sendJson(
     response,
     200,
-    buildChatCompletionResponse({
-      id: createCompletionId(),
+    buildResponse({
+      id: createId(),
       model: chatRequest.model,
       created: Math.floor(Date.now() / 1000),
       content: result.content,
@@ -127,6 +138,22 @@ async function handleChatCompletion(request, response, registry) {
       usage: result.usage,
     })
   );
+}
+
+function handleChatCompletion(request, response, registry) {
+  return completeWithProvider(request, response, registry, {
+    validate: validateChatRequest,
+    buildResponse: buildChatCompletionResponse,
+    createId: createCompletionId,
+  });
+}
+
+function handleResponses(request, response, registry) {
+  return completeWithProvider(request, response, registry, {
+    validate: validateResponsesRequest,
+    buildResponse: buildResponsesResponse,
+    createId: createResponseId,
+  });
 }
 
 async function routeRequest(request, response, registry) {
@@ -137,6 +164,10 @@ async function routeRequest(request, response, registry) {
   }
   if (request.method === 'POST' && path === '/v1/chat/completions') {
     await handleChatCompletion(request, response, registry);
+    return;
+  }
+  if (request.method === 'POST' && path === '/v1/responses') {
+    await handleResponses(request, response, registry);
     return;
   }
   sendError(

@@ -85,6 +85,89 @@ export declare function createOpenAiCompatibleProvider(
   options: OpenAiCompatibleProviderOptions
 ): AiProvider;
 
+/** Result an `ask` function resolves to for a web-access provider. */
+export interface WebAccessAskResult {
+  content: string;
+  finishReason?: string;
+  usage?: ChatCompletionUsage;
+}
+
+/** Options accepted by createWebAccessProvider. */
+export interface WebAccessProviderOptions {
+  name: string;
+  models?: string[];
+  ask: (prompt: string) => Promise<string | WebAccessAskResult>;
+}
+
+/**
+ * Creates a provider that answers chat completions by driving a web page
+ * through an injected `ask` function. Prefer official API access whenever a
+ * key or free tier is available; automating a website can violate its terms.
+ */
+export declare function createWebAccessProvider(
+  options: WebAccessProviderOptions
+): AiProvider;
+
+/** Describes how to drive a specific web AI page. */
+export interface WebAccessSite {
+  url: string;
+  composer: string;
+  submit?: string;
+  /** Selector matching assistant messages; the newest match is read. Pages that replace messages instead of appending them should use readAnswer. */
+  answer?: string;
+  readAnswer?: (commander: unknown) => Promise<string>;
+  readyTimeout?: number;
+  answerTimeout?: number;
+}
+
+/** Session returned by createBrowserCommanderAsker. */
+export interface BrowserCommanderAsker {
+  ask: (prompt: string) => Promise<string>;
+  open: () => Promise<void>;
+}
+
+/** Options accepted by createBrowserCommanderAsker. */
+export interface BrowserCommanderAskerOptions {
+  commander: unknown;
+  site: WebAccessSite;
+}
+
+/**
+ * Creates an `ask` function backed by an injected browser-commander commander.
+ * The commander is injected so the flow can be tested without a real browser.
+ */
+export declare function createBrowserCommanderAsker(
+  options: BrowserCommanderAskerOptions
+): BrowserCommanderAsker;
+
+/** Options accepted by launchWebAccessSession. */
+export interface LaunchWebAccessSessionOptions {
+  site: WebAccessSite;
+  engine?: 'playwright' | 'puppeteer';
+  channel?: string;
+  headless?: boolean;
+  userDataDir?: string;
+  /** browser-commander restriction ids; defaults to ['basic-password-store'] so no libsecret/KWallet unlock dialog can stall automation. */
+  restrictions?: string[];
+  verbose?: boolean;
+}
+
+/** Session returned by launchWebAccessSession. */
+export interface WebAccessSession extends BrowserCommanderAsker {
+  page: unknown;
+  close: () => Promise<void>;
+  commander: unknown;
+}
+
+/**
+ * Launches a real browser and returns a web-access session. Requires the
+ * optional browser-commander dependency, imported lazily. A headed browser is
+ * needed so a human can complete login or a CAPTCHA.
+ */
+export declare function launchWebAccessSession(
+  options?: LaunchWebAccessSessionOptions
+): Promise<WebAccessSession>;
+
 /** Error thrown for client requests that cannot be served. */
 export declare class ChatRequestError extends Error {
   status: number;
