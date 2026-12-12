@@ -195,7 +195,12 @@ export async function launchWebAccessSession(options = {}) {
     restrictions = ['basic-password-store'],
     verbose = false,
   } = options;
-  const browserCommander = await import('browser-commander');
+  // The specifier is held in a variable so bundlers cannot analyze the
+  // dynamic import: browser-commander is an optional dependency, and a
+  // static specifier would make bundlers (Vite/Rollup) fail to build any
+  // app that imports this module without the package installed.
+  const specifier = 'browser-commander';
+  const browserCommander = await import(specifier);
   const { page, close } = await browserCommander.launchRealBrowser({
     engine,
     channel,
