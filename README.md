@@ -20,7 +20,7 @@ validated end to end with npm trusted publishing.
 - **Reliability**: upstream timeouts, retries with backoff, `Retry-After` handling, cancellation propagation, and redacted errors
 - **Operations**: optional bearer auth, CORS allowlist, rate limiting, request IDs, structured logs, health endpoint, configurable body limits
 - **CLI**: `any-ai-api serve` starts the gateway from environment variables or a JSON / Links Notation (`.lino`) config file; `any-ai-api --list-providers` prints the catalog
-- **Web access**: a `web-access` provider that drives a provider's website through a real browser (opt-in, with terms-of-service warnings)
+- **Web access**: a `web-access` provider that drives a provider's website through a real browser (opt-in, with terms-of-service warnings), shipped site descriptors for the named sites, a Telegram session for reaching popular bots "via Telegram itself", and an agent-commander session that serves agent CLIs through the same API
 - **Multi-runtime support**: Works with Bun, Node.js, and Deno
 - **Universal testing**: Uses [test-anywhere](https://github.com/link-foundation/test-anywhere) for cross-runtime tests
 - **Automated releases**: Changesets-based versioning with GitHub Actions
@@ -184,7 +184,8 @@ an abort `signal`. The package ships these factories:
 - **`web-access`** (`createWebAccessProvider`): serves models through an
   injected `ask(prompt)` function, so any website-driven answer source can be
   plugged in. Pair it with `launchWebAccessSession` to drive a real browser
-  (see below).
+  (see below), with `launchTelegramSession` to reach Telegram bots, or with
+  `createAgentProvider` to serve agent CLIs through agent-commander.
 
 > **Always prefer direct API access.** Every provider here is a fallback for
 > users who lack API credentials. If you can get an official API key — from
@@ -251,21 +252,35 @@ headed so a human can complete logins and CAPTCHAs in the window.
 
 The answer selector must match the accumulated assistant messages on the
 page; the session counts matches before submitting, waits for the count to
-grow, and reads the newest one. Sites that replace messages instead of
-appending them should pass a custom `readAnswer` extractor. `submit` is
-optional: give the selector of the control that submits the prompt, or
-`'enter'` to press the Enter key — how many chat sites submit.
+grow, and reads the newest one. Sites that echo the prompt into the answer
+selector (or otherwise need more than one new match) set `minNew: 2`. Sites
+that replace messages instead of appending them should pass a custom
+`readAnswer` extractor. `submit` is optional: give the selector of the
+control that submits the prompt, or `'enter'` to press the Enter key — how
+many chat sites submit.
 
 ### Site descriptors for the named sites
 
 The product issue names DeepSeek's website, Yandex Alice, and Google AI
-Mode. The descriptors below reflect live verification on 2026-12-12 with a
-real headed browser; site markup changes, so re-verify a descriptor when it
-stops working. The terms-of-service warning above applies to all of them.
+Mode. Verified descriptors ship as code in `SITE_DESCRIPTORS`, so a session
+can be launched by id:
 
-**Yandex Alice** — verified working without login. A single question
-round-tripped through the HTTP API with this descriptor
-(`/v1/chat/completions` → 200 with the site's answer):
+```js
+import { launchWebAccessSession } from '@link-foundation/example-package-name';
+
+const session = await launchWebAccessSession({
+  site: 'alice', // SITE_DESCRIPTORS.alice
+  userDataDir: './.profile',
+});
+```
+
+Site markup changes, so re-verify a descriptor when it stops working, and
+pass a descriptor object (or `resolveSiteDescriptor`) for any site not
+shipped here. The terms-of-service warning above applies to all of them.
+
+**Yandex Alice** — shipped as `SITE_DESCRIPTORS.alice`, verified working
+without login. A single question round-tripped through the HTTP API with
+this descriptor (`/v1/chat/completions` → 200 with the site's answer):
 
 ```js
 const aliceSite = {
@@ -298,6 +313,88 @@ const deepSeekSite = {
 than an AI-mode question, and AI Mode itself requires signing in. Complete
 a login in the headed window first, then inspect the AI Mode composer and
 answer selectors.
+
+### Telegram bots
+
+Telegram forbids bots from messaging other bots, so the only way to reach a
+popular AI bot programmatically is through a user account. The `telegram`
+session drives Telegram Web in a logged-in browser session through
+browser-commander — no Telegram dependency, no bot token, no webhook
+server. A human completes the QR login once in the headed window; the
+persistent profile keeps it afterwards:
+
+```js
+import {
+  createProviderRegistry,
+  createWebAccessProvider,
+  launchTelegramSession,
+} from '@link-foundation/example-package-name';
+
+const session = await launchTelegramSession({
+  chat: 'https://t.me/your_favorite_bot', // peer id, username, or t.me link
+  userDataDir: './.telegram-profile',
+});
+
+const registry = createProviderRegistry([
+  createWebAccessProvider({ name: 'telegram-bot', ask: session.ask }),
+]);
+```
+
+The session opens the chat, types the prompt, presses Enter, and waits for
+two new messages — your prompt plus at least one reply — so it never reads
+your own message back. Telegram Web changes its markup frequently and the
+default selectors (`TELEGRAM_SELECTORS`) are best-effort; every selector is
+overridable through `selectors`, and a chat missing from the list can be
+opened with a custom `openChat` step:
+
+```js
+const session = await launchTelegramSession({
+  chat: 123456789,
+  selectors: {
+    composer: 'div.input-button-input[contenteditable="true"]',
+    chatEntry: '[data-peer-id="{chat}"]',
+    answer: '.message-text',
+  },
+  openChat: async (commander, chat) => {
+    // search-based navigation for chats missing from the recent list
+  },
+});
+```
+
+Automating Telegram and the bots inside it can violate Telegram's terms and
+the bot operators' rules: keep request volumes low, and prefer official API
+access whenever a key or free tier is available.
+
+### Agent CLIs through agent-commander
+
+Agent CLIs (Claude Code, Codex, OpenCode, Qwen Code, Gemini CLI,
+[@link-assistant/agent](https://www.npmjs.com/package/@link-assistant/agent))
+offer generous native access but no OpenAI-compatible API. The
+agent-commander session serves them through the same gateway — each request
+runs the agent with the joined message history and returns its final output:
+
+```js
+import { createAgentProvider } from '@link-foundation/example-package-name';
+
+const provider = await createAgentProvider({
+  tool: 'claude', // claude, codex, opencode, qwen, gemini, agent
+  workingDirectory: '/tmp/project',
+  launchOptions: { model: 'sonnet', readOnly: true },
+});
+// serves model "claude" by default; name defaults to "agent-claude"
+```
+
+`agent-commander` is an optional dependency imported lazily, so the rest of
+the library works without it installed. Failed runs (non-zero exit, timeout)
+and empty answers raise `ProviderError` with the run's output as the error
+body. `launchAgentSession` returns the raw `{ ask }` session for custom
+composition, and `createAgentCommanderAsker` takes an injected factory for
+testing without the package.
+
+Agent CLIs authenticate with your own accounts and quotas; driving them
+through an API can exceed a provider's terms of service. Keep request
+volumes low, and prefer official API access whenever a key or free tier is
+available.
 
 ### Router integration
 
@@ -424,22 +521,27 @@ default suite and CI stay green without a browser.
 
 ## Roadmap
 
-Deferred from the initial version of the product issue:
+The product issue's web-access, Telegram, and agent-commander requirements
+are delivered through the dependency-free injection pattern: browser-commander
+and agent-commander are optional dependencies imported lazily, and the flows
+are unit-tested with injected doubles. What remains is scoped out with
+rationale:
 
-- Telegram bot front ends as a first-class provider. Telegram can be reached
-  today through the web-access provider (drive Telegram Web in a logged-in
-  browser session), but a dedicated bot provider needs a Telegram dependency
-  and long-poll/webhook handling, which the dependency-free core does not take.
-- Integration with the [agent-commander](https://github.com/link-assistant/agent-commander)
-  ecosystem: it targets runtimes with newer engine requirements than this
-  package supports and would add a runtime dependency; revisit when the
-  dependency budget allows.
+- A first-class Telegram _bot_ provider (Bot API with long-polling/webhooks)
+  stays out of scope: Telegram bots cannot message other bots, so the Bot API
+  would not serve the issue's goal of reaching popular AI bots; a user
+  account's web session (delivered) is the only way to do that.
+- Login-gated site descriptors (DeepSeek, Google AI Mode) cannot be shipped
+  fully verified: the product never bypasses logins, so their composer and
+  answer selectors need a one-time inspection in the headed window after a
+  human signs in (the README documents the workflow). The mechanism that
+  drives them is delivered and tested.
 - Adoption of the remaining formal-ai associative technology stack runtime
-  components (link stores, `lino-arguments`, `lino-i18n`) targets Formal AI's
-  knowledge-store product, while this package is a stateless gateway with no
-  storage or i18n layer. Links Notation is already supported for
-  configuration files, and browser-commander pulls `command-stream` from the
-  stack. Revisit if knowledge-storage features land.
+  components (link stores, `lino-i18n`) targets Formal AI's knowledge-store
+  product, while this package is a stateless gateway with no storage or i18n
+  layer. Links Notation is already supported for configuration files,
+  `lino-arguments` backs the release scripts, and browser-commander pulls
+  `command-stream` from the stack.
 
 ## Project Structure
 
@@ -463,7 +565,8 @@ Deferred from the initial version of the product issue:
 │   ├── responses.js      # Responses API validation and shaping
 │   ├── embeddings.js     # Embeddings validation and shaping
 │   ├── streaming.js      # SSE parsing and writing
-│   └── providers/        # Registry, catalog, native providers, echo, web-access
+│   └── providers/        # Registry, catalog, native providers, echo, web-access,
+│                         # site descriptors, Telegram, agent-commander sessions
 ├── tests/                # Test files
 ├── .eslintrc.js          # ESLint configuration
 ├── .prettierrc           # Prettier configuration

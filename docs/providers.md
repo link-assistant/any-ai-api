@@ -113,6 +113,31 @@ The `web-access` provider answers through an injected `ask` function, paired
 with `launchWebAccessSession` to drive a real browser via
 [browser-commander](https://www.npmjs.com/package/browser-commander). It is
 never created by environment discovery. See the README for site descriptors
-and the terms-of-service warning. Telegram chats can be reached the same way:
-drive Telegram Web in a logged-in browser session and use its composer and
-message selectors as the site descriptor.
+(`SITE_DESCRIPTORS`, including the shipped `alice` descriptor) and the
+terms-of-service warning.
+
+### Telegram
+
+`launchTelegramSession` drives Telegram Web in a logged-in browser session,
+so popular AI bots can answer through the gateway "via Telegram itself" —
+Telegram bots cannot message other bots, so a user account is the only way
+to reach them programmatically. Options: `chat` (peer id, username, or t.me
+link), `selectors` (overrides for `TELEGRAM_SELECTORS`: `composer`,
+`chatEntry`, `answer`, `webUrl`), `readyTimeout` (the QR-login window),
+`answerTimeout`, `minNew` (default 2: the prompt plus one reply), and
+`openChat` (custom chat-opening step). The default selectors are best-effort
+and overridable; Telegram Web markup changes frequently.
+
+### Agent CLIs
+
+`createAgentProvider` serves agent CLIs (Claude Code, Codex, OpenCode, Qwen
+Code, Gemini CLI, `@link-assistant/agent`) through the same API via
+[agent-commander](https://github.com/link-assistant/agent-commander), an
+optional dependency imported lazily. Options: `tool`, `workingDirectory`,
+`launchOptions` (merged into the agent launch: `model`, `readOnly`,
+`liveInput`, ...), `startOptions` (merged into `start()`: `timeoutMs`, ...),
+and `name`/`models` (defaults: `agent-<tool>` and `[tool]`). Each request
+runs the agent with the joined message history and returns its final output;
+failed runs and empty answers raise `ProviderError`. Agent CLIs authenticate
+with your own accounts and quotas — keep volumes low and prefer official API
+access whenever a key or free tier is available.

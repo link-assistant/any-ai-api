@@ -51,9 +51,15 @@ function normalizeAskResult(result) {
  * @param {string} options.name - Provider name (also the default model id)
  * @param {string[]} [options.models] - Model identifiers to serve
  * @param {(prompt: string) => Promise<string | { content: string, finishReason?: string, usage?: object }>} options.ask - Function that sends `prompt` to the web page and returns the assistant reply
+ * @param {string} [options.sourceLabel] - Label used in the empty-prompt error (default 'web-access'); composed sessions such as the agent provider set their own
  * @returns {object} Provider that fulfills chat completions via `ask`
  */
-export function createWebAccessProvider({ name, models, ask }) {
+export function createWebAccessProvider({
+  name,
+  models,
+  ask,
+  sourceLabel = 'web-access',
+}) {
   if (typeof name !== 'string' || name === '') {
     throw new TypeError('name must be a non-empty string');
   }
@@ -67,7 +73,7 @@ export function createWebAccessProvider({ name, models, ask }) {
   const chatCompletion = async ({ messages }) => {
     const prompt = composePrompt(messages);
     if (prompt === '') {
-      throw new Error('web-access provider received an empty prompt');
+      throw new Error(`${sourceLabel} provider received an empty prompt`);
     }
     return normalizeAskResult(await ask(prompt));
   };

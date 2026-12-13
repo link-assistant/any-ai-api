@@ -89,6 +89,25 @@ describe('createWebAccessProvider', () => {
     expect(message).toContain('empty prompt');
   });
 
+  it('labels the empty-prompt error with sourceLabel', async () => {
+    const provider = createWebAccessProvider({
+      name: 'agent-claude',
+      ask: async () => 'x',
+      sourceLabel: 'agent',
+    });
+    let message = '';
+    try {
+      await provider.chatCompletion({
+        messages: [{ role: 'user', content: '' }],
+      });
+    } catch (error) {
+      message = error.message;
+    }
+    expect(message).toContain('agent provider received an empty prompt');
+  });
+});
+
+describe('createWebAccessProvider result normalization', () => {
   it('normalizes a string ask result', async () => {
     const provider = createWebAccessProvider({
       name: 'web',

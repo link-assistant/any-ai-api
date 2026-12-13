@@ -2,11 +2,23 @@ import { describe, it, expect } from 'test-anywhere';
 
 import { createBrowserCommanderAsker } from '../src/index.js';
 
-function fakeCommander({ answers = ['the answer'], sendOn = 'click' } = {}) {
+function fakeCommander({
+  answers = ['the answer'],
+  sendOn = 'click',
+  echo = false,
+  echoOnly = false,
+} = {}) {
   const calls = [];
   const messages = [];
   let answerIndex = 0;
+  let lastText = '';
   const send = () => {
+    if (echo) {
+      messages.push(`echo: ${lastText}`);
+      if (echoOnly) {
+        return;
+      }
+    }
     const next = answers[Math.min(answerIndex, answers.length - 1)];
     answerIndex += 1;
     messages.push(next);
@@ -24,6 +36,7 @@ function fakeCommander({ answers = ['the answer'], sendOn = 'click' } = {}) {
     },
     async fill(options) {
       calls.push({ method: 'fill', options });
+      lastText = options.text;
       if (sendOn === 'fill') {
         send();
       }
@@ -115,6 +128,22 @@ describe('createBrowserCommanderAsker validation', () => {
         site: { ...baseSite, submit: 'enter' },
       })
     ).toThrow();
+  });
+
+  it('rejects an invalid minNew', () => {
+    const commander = fakeCommander();
+    expect(() =>
+      createBrowserCommanderAsker({
+        commander,
+        site: { ...baseSite, minNew: 0 },
+      })
+    ).toThrow(/minNew must be an integer/);
+    expect(() =>
+      createBrowserCommanderAsker({
+        commander,
+        site: { ...baseSite, minNew: 1.5 },
+      })
+    ).toThrow(/minNew must be an integer/);
   });
 });
 
@@ -236,6 +265,38 @@ describe('createBrowserCommanderAsker ask flow', () => {
       message = error.message;
     }
     expect(message).toContain('timed out');
+  });
+});
+
+describe('createBrowserCommanderAsker minNew answer waiting', () => {
+  it('reads the newest match once minNew matches appear', async () => {
+    const commander = fakeCommander({ echo: true });
+    const session = createBrowserCommanderAsker({
+      commander,
+      site: { ...baseSite, minNew: 2 },
+    });
+    const answer = await session.ask('hi');
+    expect(answer).toBe('the answer');
+    const lastRead = commander.calls.findLast(
+      (call) => call.method === 'evaluate'
+    );
+    expect(lastRead.options.args[1]).toBe(1);
+  });
+
+  it('keeps waiting while fewer than minNew matches exist', async () => {
+    const commander = fakeCommander({ echo: true, echoOnly: true });
+    const session = createBrowserCommanderAsker({
+      commander,
+      site: { ...baseSite, minNew: 2, answerTimeout: 100 },
+    });
+    let message = '';
+    try {
+      await session.ask('hi');
+    } catch (error) {
+      message = error.message;
+    }
+    expect(message).toContain('timed out');
+    expect(message).toContain('2 new answers');
   });
 
   it('uses a custom readAnswer extractor when provided', async () => {

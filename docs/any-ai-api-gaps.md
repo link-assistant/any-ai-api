@@ -229,21 +229,22 @@ They are listed so a later PR can pick them up without re-analysis.
 
 ## 5. Issue #7 requirements map
 
-| Requirement (issue #7)                                         | Status      | Where                                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI-compatible API: chat completions and responses          | Delivered   | `src/server.js`, `src/chat-completion.js`, `src/responses.js`                                                                                                                                                                                                                         |
-| Industry-leading OpenAI standards, starting with chats         | Delivered   | Chat completions first; responses, embeddings, models, health added                                                                                                                                                                                                                   |
-| Free/paid website access (DeepSeek, Yandex Alice, and similar) | Delivered   | `web-access` provider + `launchWebAccessSession` (browser-commander)                                                                                                                                                                                                                  |
-| Use browser-commander for web-based access                     | Delivered   | `src/providers/browser-commander-session.js`                                                                                                                                                                                                                                          |
-| Telegram bots with free/paid access via Telegram               | Partial     | Reachable today through web-access (drive Telegram Web in a logged-in session; documented in `docs/providers.md`). A dedicated bot provider is undelivered: it needs a Telegram dependency and long-poll/webhook handling, which conflicts with the dependency-free core (decision 3) |
-| Build on agent-commander                                       | Undelivered | `agent-commander` requires newer engine versions than this package supports (Node >= 20) and would add a runtime dependency (decision 3). Recorded for a later PR                                                                                                                     |
-| Use the formal-ai associative technology stack where possible  | Partial     | Links Notation `.lino` config files delivered dependency-free (decision 9); other stack components deferred with rationale                                                                                                                                                            |
-| Warn that some products' terms prevent API use                 | Delivered   | README ToS warning blocks; `docs/providers.md` repeats them                                                                                                                                                                                                                           |
-| Always recommend direct API access when available              | Delivered   | README guidance blocks; catalog metadata (`docs`, `freeTier`) surfaced by `--list-providers` and `docs/providers.md`                                                                                                                                                                  |
-| Serve students and small businesses on little money            | Delivered   | Free-tier flags in the catalog, local-provider presets, offline echo provider                                                                                                                                                                                                         |
+| Requirement (issue #7)                                         | Status    | Where                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI-compatible API: chat completions and responses          | Delivered | `src/server.js`, `src/chat-completion.js`, `src/responses.js`                                                                                                                                                                                 |
+| Industry-leading OpenAI standards, starting with chats         | Delivered | Chat completions first; responses, embeddings, models, health added                                                                                                                                                                           |
+| Free/paid website access (DeepSeek, Yandex Alice, and similar) | Delivered | `web-access` provider + `launchWebAccessSession` (browser-commander)                                                                                                                                                                          |
+| Use browser-commander for web-based access                     | Delivered | `src/providers/browser-commander-session.js`                                                                                                                                                                                                  |
+| Telegram bots with free/paid access via Telegram               | Delivered | `src/providers/telegram-session.js` drives Telegram Web through browser-commander in a logged-in session (bots cannot message bots, so a user account is the only way in); selectors overridable, flow unit-tested with an injected commander |
+| Build on agent-commander                                       | Delivered | `src/providers/agent-commander-session.js` serves agent CLIs through the same API; `agent-commander` is an optional dependency imported lazily, so the dependency-free core stays intact (decision 3)                                         |
+| Use the formal-ai associative technology stack where possible  | Delivered | Links Notation `.lino` config files delivered dependency-free (decision 9); the remaining stack components target Formal AI's knowledge-store product and are scoped out for this stateless gateway, with rationale                           |
+| Warn that some products' terms prevent API use                 | Delivered | README ToS warning blocks; `docs/providers.md` repeats them                                                                                                                                                                                   |
+| Always recommend direct API access when available              | Delivered | README guidance blocks; catalog metadata (`docs`, `freeTier`) surfaced by `--list-providers` and `docs/providers.md`                                                                                                                          |
+| Serve students and small businesses on little money            | Delivered | Free-tier flags in the catalog, local-provider presets, offline echo provider                                                                                                                                                                 |
 
-Undelivered items are recorded here and in the README roadmap so the work can
-resume without re-deriving the rationale.
+Every requirement above is delivered; items explicitly scoped out (section 3)
+are recorded with rationale so a later PR can pick them up without
+re-analysis.
 
 ## 6. Implementation checklist
 
@@ -275,7 +276,19 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
       cached discovery, fallbacks, deduped model listing.
 - [x] `src/providers/echo.js` — content parts, streaming, deterministic
       embeddings.
-- [x] `src/providers/web-access.js` — content parts, streaming fallback.
+- [x] `src/providers/web-access.js` — content parts, streaming fallback,
+      `sourceLabel` for composed sessions.
+- [x] `src/providers/site-descriptors.js` — shipped, live-verified site
+      descriptors (`alice`) and `resolveSiteDescriptor` id resolution.
+- [x] `src/providers/browser-commander-session.js` — injected-commander
+      asker with `minNew`, `launchWebAccessSession` accepting descriptor
+      ids or objects.
+- [x] `src/providers/telegram-session.js` — Telegram Web session: chat
+      normalization, overridable selectors, custom `openChat`, injected
+      commander for tests.
+- [x] `src/providers/agent-commander-session.js` — agent-CLI session and
+      provider: injected agent factory, detached runs, `ProviderError`
+      mapping, lazy optional import.
 
 ### Server and configuration
 

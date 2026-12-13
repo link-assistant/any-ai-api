@@ -66,6 +66,12 @@ describe('configuration', () => {
     expect(() =>
       createProviderFromConfig({ kind: 'web-access' }, { env: {} })
     ).toThrow(/web-access/);
+    expect(() =>
+      createProviderFromConfig({ kind: 'telegram' }, { env: {} })
+    ).toThrow(/telegram providers need an ask function/);
+    expect(() =>
+      createProviderFromConfig({ kind: 'agent' }, { env: {} })
+    ).toThrow(/agent providers need an ask function/);
   });
 
   it('discovers environment providers when no explicit list is given', () => {

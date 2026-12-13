@@ -360,6 +360,8 @@ export interface WebAccessProviderOptions {
   name: string;
   models?: string[];
   ask: (prompt: string) => Promise<string | WebAccessAskResult>;
+  /** Label used in the empty-prompt error; composed sessions such as the agent provider set their own. */
+  sourceLabel?: string;
 }
 
 /**
@@ -380,6 +382,8 @@ export interface WebAccessSite {
   /** Selector matching assistant messages; the newest match is read. Pages that replace messages instead of appending them should use readAnswer. */
   answer?: string;
   readAnswer?: (commander: unknown) => Promise<string>;
+  /** How many new matches to wait for before reading; sites that echo the prompt into the answer selector need 2. Default 1. */
+  minNew?: number;
   readyTimeout?: number;
   answerTimeout?: number;
 }
@@ -406,7 +410,8 @@ export declare function createBrowserCommanderAsker(
 
 /** Options accepted by launchWebAccessSession. */
 export interface LaunchWebAccessSessionOptions {
-  site: WebAccessSite;
+  /** Site descriptor object, or the id of a shipped descriptor (see SITE_DESCRIPTORS). */
+  site: WebAccessSite | string;
   engine?: 'playwright' | 'puppeteer';
   channel?: string;
   headless?: boolean;
@@ -431,6 +436,157 @@ export interface WebAccessSession extends BrowserCommanderAsker {
 export declare function launchWebAccessSession(
   options?: LaunchWebAccessSessionOptions
 ): Promise<WebAccessSession>;
+
+/** Site descriptors shipped with this package, keyed by the id a session accepts. */
+export declare const SITE_DESCRIPTORS: Readonly<Record<string, WebAccessSite>>;
+
+/** Lists the ids of the shipped site descriptors. */
+export declare function listSiteDescriptors(): string[];
+
+/** Resolves a session `site` option: a shipped descriptor id, or a descriptor object passed through. */
+export declare function resolveSiteDescriptor(
+  site: WebAccessSite | string
+): WebAccessSite;
+
+/** Telegram Web app URL the session opens. */
+export declare const TELEGRAM_WEB_URL: string;
+
+/** Best-effort Telegram Web selectors; every entry is overridable through the `selectors` option. */
+export declare const TELEGRAM_SELECTORS: Readonly<{
+  composer: string;
+  chatEntry: string;
+  answer: string;
+}>;
+
+/** Normalizes a chat reference (peer id, username, or t.me link) into a value safe to embed in a selector. */
+export declare function normalizeTelegramChat(chat: string | number): string;
+
+/** Options accepted by createTelegramAsker. */
+export interface TelegramAskerOptions {
+  commander: unknown;
+  /** Peer id, username, or t.me link of the bot/chat to talk to. */
+  chat: string | number;
+  /** Overrides for TELEGRAM_SELECTORS (`composer`, `chatEntry`, `answer`, `webUrl`). */
+  selectors?: Partial<Record<string, string>>;
+  readyTimeout?: number;
+  answerTimeout?: number;
+  /** New messages to wait for before reading; default 2 (the prompt plus one reply). */
+  minNew?: number;
+  /** Custom chat-opening step, e.g. search-based navigation for chats missing from the list. */
+  openChat?: (commander: unknown, chat: string) => Promise<void>;
+}
+
+/** Session returned by createTelegramAsker. */
+export type TelegramAsker = BrowserCommanderAsker;
+
+/**
+ * Creates an `ask` function that drives Telegram Web through an injected
+ * browser-commander commander. Telegram forbids bots messaging other bots, so
+ * a user account's web client is the way to reach them; a human completes the
+ * QR login once in the headed window. Automating Telegram and the bots inside
+ * it can violate terms of service — keep volumes low and prefer official APIs.
+ */
+export declare function createTelegramAsker(
+  options: TelegramAskerOptions
+): TelegramAsker;
+
+/** Options accepted by launchTelegramSession. */
+export interface LaunchTelegramSessionOptions extends Omit<
+  TelegramAskerOptions,
+  'commander'
+> {
+  engine?: 'playwright' | 'puppeteer';
+  channel?: string;
+  headless?: boolean;
+  userDataDir?: string;
+  restrictions?: string[];
+  verbose?: boolean;
+}
+
+/** Session returned by launchTelegramSession. */
+export type TelegramSession = WebAccessSession;
+
+/**
+ * Launches a real browser and returns a Telegram session. Requires the
+ * optional browser-commander dependency, imported lazily. The QR login needs
+ * a headed window; a persistent userDataDir keeps the login afterwards.
+ */
+export declare function launchTelegramSession(
+  options: LaunchTelegramSessionOptions
+): Promise<TelegramSession>;
+
+/** A minimal agent-commander controller: the surface createAgentCommanderAsker drives. */
+export interface AgentController {
+  start: (options?: Record<string, unknown>) => Promise<unknown>;
+  stop: (options?: Record<string, unknown>) => Promise<{
+    exitCode?: number | null;
+    errorType?: string;
+    output?: { plain?: string } | string;
+  }>;
+}
+
+/** Options accepted by createAgentCommanderAsker. */
+export interface AgentCommanderAskerOptions {
+  /** The agent-commander `agent` factory (or a test double). */
+  agentFactory: (options: Record<string, unknown>) => AgentController;
+  /** Agent tool name: 'claude', 'codex', 'opencode', 'qwen', 'gemini', or 'agent'. */
+  tool: string;
+  workingDirectory?: string;
+  /** Merged into the agent() launch options (model, readOnly, liveInput, ...). */
+  launchOptions?: Record<string, unknown>;
+  /** Merged into controller.start() options (timeoutMs, closeTimeoutMs, ...). */
+  startOptions?: Record<string, unknown>;
+}
+
+/** Session returned by createAgentCommanderAsker. */
+export interface AgentCommanderAsker {
+  ask: (prompt: string) => Promise<string>;
+}
+
+/**
+ * Creates an `ask` function that drives an agent CLI through an injected
+ * agent-commander factory, so the flow is testable without the package
+ * installed. Failed runs and empty answers raise ProviderError.
+ */
+export declare function createAgentCommanderAsker(
+  options: AgentCommanderAskerOptions
+): AgentCommanderAsker;
+
+/** Options accepted by launchAgentSession and createAgentProvider. */
+export interface AgentSessionOptions {
+  tool: string;
+  workingDirectory?: string;
+  launchOptions?: Record<string, unknown>;
+  startOptions?: Record<string, unknown>;
+  /** agent-commander `agent` factory override (tests or an already-loaded module). */
+  agentFactory?: (options: Record<string, unknown>) => AgentController;
+}
+
+/** Options accepted by createAgentProvider. */
+export interface AgentProviderOptions extends AgentSessionOptions {
+  /** Provider name; default `agent-<tool>`. */
+  name?: string;
+  /** Model identifiers to serve; default [tool]. */
+  models?: string[];
+}
+
+/**
+ * Launches an agent-commander session. Requires the optional agent-commander
+ * dependency, imported lazily; pass `agentFactory` to use a test double.
+ */
+export declare function launchAgentSession(
+  options?: AgentSessionOptions
+): Promise<AgentCommanderAsker>;
+
+/**
+ * Creates a chat-completions provider backed by an agent CLI, serving the
+ * tool name as its default model. Agent CLIs authenticate with the user's own
+ * accounts and quotas; driving them through an API can exceed a provider's
+ * terms — keep volumes low and prefer official APIs.
+ */
+export declare function createAgentProvider(
+  options: AgentProviderOptions
+): Promise<AiProvider>;
 
 /** Error thrown for client requests that cannot be served. */
 export declare class ChatRequestError extends Error {
