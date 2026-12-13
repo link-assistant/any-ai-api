@@ -50,9 +50,7 @@ export interface CatalogProviderConfig {
 
 /** One entry of the `providers` list in a configuration file. */
 export type ProviderConfig =
-  | EchoProviderConfig
-  | OpenAiCompatibleProviderConfig
-  | CatalogProviderConfig;
+  EchoProviderConfig | OpenAiCompatibleProviderConfig | CatalogProviderConfig;
 
 /** Rate-limit policy for the API server. */
 export interface RateLimitPolicy {

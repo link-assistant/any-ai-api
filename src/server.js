@@ -169,12 +169,25 @@ function normalizeAuth(apiKeys) {
     typeof token === 'string' && usable.some((key) => safeEqual(token, key));
 }
 
+function extractBearerToken(authorization) {
+  const trimmed = authorization.trim();
+  if (trimmed.length <= 6 || trimmed.slice(0, 6).toLowerCase() !== 'bearer') {
+    return undefined;
+  }
+  let start = 6;
+  while (start < trimmed.length && /\s/.test(trimmed[start])) {
+    start += 1;
+  }
+  // The scheme must be followed by whitespace and then a token.
+  return start > 6 && start < trimmed.length ? trimmed.slice(start) : undefined;
+}
+
 function extractToken(request) {
   const authorization = request.headers.authorization;
   if (typeof authorization === 'string') {
-    const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-    if (match) {
-      return match[1];
+    const token = extractBearerToken(authorization);
+    if (token !== undefined) {
+      return token;
     }
   }
   const apiKey = request.headers['x-api-key'];
@@ -195,11 +208,20 @@ function normalizeCors(cors) {
     return { origins: cors, credentials: false };
   }
   if (isPlainObject(cors)) {
+    const origins = Array.isArray(cors.origins)
+      ? cors.origins
+      : [cors.origins ?? '*'];
+    const credentials = cors.credentials === true;
+    if (credentials && origins.includes('*')) {
+      // Reflecting an arbitrary origin with credentials would let any site
+      // make credentialed requests; require an explicit origin allowlist.
+      throw new TypeError(
+        'cors credentials require explicit origins (the wildcard "*" is not allowed)'
+      );
+    }
     return {
-      origins: Array.isArray(cors.origins)
-        ? cors.origins
-        : [cors.origins ?? '*'],
-      credentials: cors.credentials === true,
+      origins,
+      credentials,
       maxAge: cors.maxAge,
     };
   }
@@ -221,16 +243,19 @@ function applyCors(request, response, cors) {
     'access-control-expose-headers',
     'x-request-id, x-ratelimit-limit, x-ratelimit-remaining, x-ratelimit-reset, retry-after'
   );
-  const allowed =
-    cors.origins.includes('*') ||
-    (typeof origin === 'string' && cors.origins.includes(origin));
-  if (!allowed) {
+  const wildcard = cors.origins.includes('*');
+  // Credentialed responses may only reflect an origin that appears in the
+  // explicit allowlist; the wildcard never combines with credentials.
+  const allowedOrigin =
+    typeof origin === 'string' && cors.origins.includes(origin)
+      ? origin
+      : wildcard && !cors.credentials
+        ? '*'
+        : undefined;
+  if (allowedOrigin === undefined) {
     return;
   }
-  response.setHeader(
-    'access-control-allow-origin',
-    cors.origins.includes('*') && !cors.credentials ? '*' : origin
-  );
+  response.setHeader('access-control-allow-origin', allowedOrigin);
   if (cors.credentials) {
     response.setHeader('access-control-allow-credentials', 'true');
   }

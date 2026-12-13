@@ -5,7 +5,7 @@ import {
   createEchoProvider,
   createProviderRegistry,
 } from '../src/index.js';
-import { startServer } from '../src/server.js';
+import { createApiServer, startServer } from '../src/server.js';
 
 async function withServer(options, run) {
   const started = await startServer({
@@ -71,6 +71,38 @@ describe('authentication', () => {
       }
     );
   });
+
+  it('accepts bearer scheme case and whitespace variations', async () => {
+    await withServer(
+      echoServer({ apiKeys: ['secret'] }),
+      async ({ baseUrl }) => {
+        const lowercase = await request(baseUrl, '/v1/models', {
+          headers: { authorization: 'bearer secret' },
+        });
+        expect(lowercase.status).toBe(200);
+        const extraSpace = await request(baseUrl, '/v1/models', {
+          headers: { authorization: 'Bearer   secret' },
+        });
+        expect(extraSpace.status).toBe(200);
+      }
+    );
+  });
+
+  it('rejects bearer headers without a separated token', async () => {
+    await withServer(
+      echoServer({ apiKeys: ['secret'] }),
+      async ({ baseUrl }) => {
+        const glued = await request(baseUrl, '/v1/models', {
+          headers: { authorization: 'Bearersecret' },
+        });
+        expect(glued.status).toBe(401);
+        const bare = await request(baseUrl, '/v1/models', {
+          headers: { authorization: 'Bearer' },
+        });
+        expect(bare.status).toBe(401);
+      }
+    );
+  });
 });
 
 describe('CORS', () => {
@@ -106,6 +138,41 @@ describe('CORS', () => {
         expect(denied.headers.get('access-control-allow-origin')).toBe(null);
       }
     );
+  });
+
+  it('reflects only allowlisted origins when credentials are enabled', async () => {
+    await withServer(
+      echoServer({
+        cors: { origins: ['https://app.example'], credentials: true },
+      }),
+      async ({ baseUrl }) => {
+        const allowed = await request(baseUrl, '/health', {
+          headers: { origin: 'https://app.example' },
+        });
+        expect(allowed.headers.get('access-control-allow-origin')).toBe(
+          'https://app.example'
+        );
+        expect(allowed.headers.get('access-control-allow-credentials')).toBe(
+          'true'
+        );
+        const denied = await request(baseUrl, '/health', {
+          headers: { origin: 'https://other.example' },
+        });
+        expect(denied.headers.get('access-control-allow-origin')).toBe(null);
+        expect(denied.headers.get('access-control-allow-credentials')).toBe(
+          null
+        );
+      }
+    );
+  });
+
+  it('refuses to start with credentialed wildcard CORS', () => {
+    expect(() =>
+      createApiServer({
+        registry: createProviderRegistry([createEchoProvider()]),
+        cors: { origins: ['*'], credentials: true },
+      })
+    ).toThrow(/wildcard/);
   });
 });
 
