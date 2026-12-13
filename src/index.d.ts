@@ -112,6 +112,7 @@ export declare function createWebAccessProvider(
 export interface WebAccessSite {
   url: string;
   composer: string;
+  /** Selector of the control that submits the prompt, or `'enter'` to press the Enter key. */
   submit?: string;
   /** Selector matching assistant messages; the newest match is read. Pages that replace messages instead of appending them should use readAnswer. */
   answer?: string;

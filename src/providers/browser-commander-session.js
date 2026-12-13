@@ -74,7 +74,7 @@ function assertSite(site) {
  *
  * @param {object} options
  * @param {object} options.commander - browser-commander commander for the page
- * @param {object} options.site - Site descriptor: `url`, `composer`, optional `submit`, and either `answer` (selector for the newest assistant message) or `readAnswer` (custom extractor)
+ * @param {object} options.site - Site descriptor: `url`, `composer`, optional `submit` (a selector to click, or `'enter'` to press the Enter key), and either `answer` (selector for the newest assistant message) or `readAnswer` (custom extractor)
  * @param {number} [options.site.readyTimeout] - Ms to wait for the composer (default 120000)
  * @param {number} [options.site.answerTimeout] - Ms to wait for a new answer (default 60000)
  * @returns {{ ask: (prompt: string) => Promise<string>, open: () => Promise<void> }} Session with an `ask` function and an explicit `open`
@@ -93,6 +93,15 @@ export function createBrowserCommanderAsker({ commander, site }) {
     );
   }
   assertSite(site);
+  if (
+    typeof site.submit === 'string' &&
+    site.submit.toLowerCase() === 'enter' &&
+    (!commander.keyboard || typeof commander.keyboard.press !== 'function')
+  ) {
+    throw new TypeError(
+      "site.submit 'enter' requires a commander with keyboard.press"
+    );
+  }
 
   const {
     url,
@@ -156,7 +165,11 @@ export function createBrowserCommanderAsker({ commander, site }) {
       typeof readAnswer === 'function' ? 0 : await countAnswers();
     await commander.fill({ selector: composer, text: prompt });
     if (typeof submit === 'string' && submit !== '') {
-      await commander.click({ selector: submit });
+      if (submit.toLowerCase() === 'enter') {
+        await commander.keyboard.press('Enter');
+      } else {
+        await commander.click({ selector: submit });
+      }
     }
     return extractAnswer(baseline);
   }

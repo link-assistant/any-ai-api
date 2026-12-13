@@ -214,7 +214,52 @@ headed so a human can complete logins and CAPTCHAs in the window.
 The answer selector must match the accumulated assistant messages on the
 page; the session counts matches before submitting, waits for the count to
 grow, and reads the newest one. Sites that replace messages instead of
-appending them should pass a custom `readAnswer` extractor.
+appending them should pass a custom `readAnswer` extractor. `submit` is
+optional: give the selector of the control that submits the prompt, or
+`'enter'` to press the Enter key — how many chat sites submit.
+
+### Site descriptors for the named sites
+
+The product issue names DeepSeek's website, Yandex Alice, and Google AI
+Mode. The descriptors below reflect live verification on 2026-12-12 with a
+real headed browser; site markup changes, so re-verify a descriptor when it
+stops working. The terms-of-service warning above applies to all of them.
+
+**Yandex Alice** — verified working without login. A single question
+round-tripped through the HTTP API with this descriptor
+(`/v1/chat/completions` → 200 with the site's answer):
+
+```js
+const aliceSite = {
+  url: 'https://alice.yandex.ru/',
+  composer: 'textarea.AliceInput-Textarea',
+  submit: 'enter',
+  answer: '.FuturisMarkdown',
+};
+```
+
+`.FuturisMarkdown` matches only assistant messages, so the newest-match
+extraction reads the answer, not your prompt.
+
+**DeepSeek** — requires login. `chat.deepseek.com` redirects to a sign-in
+page, so a human completes the login once in the headed window (the
+persistent `userDataDir` keeps it afterwards). Inspect the composer and
+answer selectors after logging in and fill them in:
+
+```js
+const deepSeekSite = {
+  url: 'https://chat.deepseek.com',
+  composer: '<inspect after login>',
+  submit: 'enter',
+  answer: '<inspect after login>',
+};
+```
+
+**Google AI Mode** — blocked without login. The homepage search box
+(`textarea.gLFyf`) is reachable, but it submits an ordinary search rather
+than an AI-mode question, and AI Mode itself requires signing in. Complete
+a login in the headed window first, then inspect the AI Mode composer and
+answer selectors.
 
 ### Router integration
 
@@ -258,6 +303,13 @@ Deferred from the initial version of the product issue:
 
 - Telegram bot front ends
 - Integration with the agent-commander ecosystem
+- Adoption of the formal-ai associative technology stack where possible:
+  its runtime components (link stores, Links Notation, `lino-arguments`,
+  `lino-i18n`) target Formal AI's knowledge-store product, while this
+  package is a stateless OpenAI-compatible gateway with no storage, CLI, or
+  i18n layer, so none of them apply without adding dependencies the main
+  library does not take. browser-commander already pulls `command-stream`
+  from the stack. Revisit if knowledge-storage features land.
 
 ## Project Structure
 

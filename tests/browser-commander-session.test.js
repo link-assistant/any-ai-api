@@ -43,6 +43,14 @@ function fakeCommander({ answers = ['the answer'], sendOn = 'click' } = {}) {
       const [, index] = options.args;
       return messages[index] ?? '';
     },
+    keyboard: {
+      async press(key) {
+        calls.push({ method: 'keyboard.press', options: { key } });
+        if (sendOn === 'enter') {
+          send();
+        }
+      },
+    },
   };
 }
 
@@ -90,6 +98,21 @@ describe('createBrowserCommanderAsker validation', () => {
       createBrowserCommanderAsker({
         commander,
         site: { url: 'https://x.test', composer: 'div.c' },
+      })
+    ).toThrow();
+  });
+
+  it("requires keyboard.press when submit is 'enter'", () => {
+    expect(() =>
+      createBrowserCommanderAsker({
+        commander: {
+          goto: async () => {},
+          fill: async () => {},
+          waitForSelector: async () => true,
+          count: async () => 0,
+          evaluate: async () => '',
+        },
+        site: { ...baseSite, submit: 'enter' },
       })
     ).toThrow();
   });
@@ -156,6 +179,24 @@ describe('createBrowserCommanderAsker ask flow', () => {
     await session.ask('hi');
     const click = commander.calls.find((call) => call.method === 'click');
     expect(click.options.selector).toBe(baseSite.submit);
+  });
+
+  it("presses Enter when submit is 'enter'", async () => {
+    const commander = fakeCommander({ sendOn: 'enter' });
+    const session = createBrowserCommanderAsker({
+      commander,
+      site: { ...baseSite, submit: 'enter' },
+    });
+    const answer = await session.ask('hi');
+    expect(answer).toBe('the answer');
+    const press = commander.calls.find(
+      (call) => call.method === 'keyboard.press'
+    );
+    expect(press.options.key).toBe('Enter');
+    const clickCount = commander.calls.filter(
+      (call) => call.method === 'click'
+    ).length;
+    expect(clickCount).toBe(0);
   });
 
   it('skips the click when no submit selector is given', async () => {
