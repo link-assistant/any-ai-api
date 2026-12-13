@@ -4,6 +4,10 @@
  * Serves an OpenAI-compatible chat completions API backed by pluggable AI
  * providers. The original template helpers (`add`, `multiply`, `delay`) are
  * kept so existing examples and tests continue to work during the transition.
+ *
+ * This entry point is browser-safe: it exports provider factories and pure
+ * helpers only. The HTTP server lives in `./server`, and file-based
+ * configuration lives in `./config`.
  */
 
 /**
@@ -31,11 +35,34 @@ export const delay = (ms) =>
   new Promise((resolve) => globalThis.setTimeout(resolve, ms));
 
 export { ChatRequestError } from './chat-completion.js';
+export {
+  buildEmbeddingsResponse,
+  validateEmbeddingsRequest,
+} from './embeddings.js';
+export { ProviderError } from './providers/errors.js';
 export { createEchoProvider } from './providers/echo.js';
 export { createOpenAiCompatibleProvider } from './providers/openai-compatible.js';
-export { createProviderRegistry } from './providers/registry.js';
+export { createAnthropicProvider } from './providers/anthropic.js';
+export { createGoogleProvider } from './providers/google.js';
+export { createAzureOpenAiProvider } from './providers/azure-openai.js';
+export {
+  PROVIDER_CATALOG,
+  createProviderFromCatalog,
+  createProvidersFromEnv,
+  findProviderCatalogEntry,
+  listProviderCatalog,
+} from './providers/catalog.js';
+export {
+  createProviderRegistry,
+  listModels,
+  listProviderModels,
+  resolveModelCandidates,
+  resolveModelProvider,
+  resolveModelRoute,
+} from './providers/registry.js';
 export { createWebAccessProvider } from './providers/web-access.js';
 export {
   createBrowserCommanderAsker,
   launchWebAccessSession,
 } from './providers/browser-commander-session.js';
+export { formatLinksNotation, parseLinksNotation } from './links-notation.js';

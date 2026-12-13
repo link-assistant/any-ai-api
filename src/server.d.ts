@@ -3,7 +3,8 @@
  * entry point: the OpenAI-compatible HTTP API server.
  */
 
-import type { ProviderRegistry } from './index.js';
+import type { ChatTool, ProviderRegistry, ToolCall } from './index.js';
+import type { ServerConfigOptions } from './config.js';
 
 /** Server handle returned by createApiServer. */
 export interface ApiServerHandle {
@@ -12,7 +13,7 @@ export interface ApiServerHandle {
 }
 
 /** Options accepted by createApiServer. */
-export interface ApiServerOptions {
+export interface ApiServerOptions extends ServerConfigOptions {
   registry: ProviderRegistry;
 }
 
@@ -28,8 +29,7 @@ export interface StartedServer extends ApiServerHandle {
 }
 
 /** Options accepted by startServer. */
-export interface StartServerOptions {
-  registry: ProviderRegistry;
+export interface StartServerOptions extends ApiServerOptions {
   port?: number;
   host?: string;
 }
@@ -39,10 +39,20 @@ export declare function startServer(
   options: StartServerOptions
 ): Promise<StartedServer>;
 
+/** Text or image content part in the wire message shape. */
+export interface WireContentPart {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string; detail?: 'auto' | 'low' | 'high' };
+}
+
 /** A chat message in the `/v1/chat/completions` wire shape. */
 export interface WireChatMessage {
   role: 'system' | 'developer' | 'user' | 'assistant' | 'tool';
-  content: string;
+  content: string | WireContentPart[];
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ToolCall[];
 }
 
 /** Request body accepted by `/v1/chat/completions`. */
@@ -52,6 +62,34 @@ export interface ChatCompletionsRequest {
   temperature?: number;
   top_p?: number;
   max_tokens?: number;
+  max_completion_tokens?: number;
+  n?: number;
+  stop?: string | string[];
+  seed?: number;
+  presence_penalty?: number;
+  frequency_penalty?: number;
+  logprobs?: boolean;
+  top_logprobs?: number;
+  reasoning_effort?: string;
+  user?: string;
+  tools?: ChatTool[];
+  tool_choice?: 'auto' | 'none' | 'required' | Record<string, unknown>;
+  parallel_tool_calls?: boolean;
+  response_format?: Record<string, unknown>;
+  stream?: boolean;
+  stream_options?: { include_usage?: boolean };
+}
+
+/** One choice in a `/v1/chat/completions` response. */
+export interface ChatCompletionChoice {
+  index: number;
+  message: {
+    role: 'assistant';
+    content: string | null;
+    tool_calls?: ToolCall[];
+    reasoning_content?: string;
+  };
+  finish_reason: string;
 }
 
 /** Response body returned by `/v1/chat/completions`. */
@@ -60,10 +98,29 @@ export interface ChatCompletionsResponse {
   object: 'chat.completion';
   created: number;
   model: string;
+  choices: ChatCompletionChoice[];
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+}
+
+/** One streamed chat completion chunk. */
+export interface ChatCompletionChunk {
+  id: string;
+  object: 'chat.completion.chunk';
+  created: number;
+  model: string;
   choices: Array<{
     index: number;
-    message: { role: 'assistant'; content: string };
-    finish_reason: string;
+    delta: {
+      role?: 'assistant';
+      content?: string;
+      reasoning_content?: string;
+      tool_calls?: ToolCall[];
+    };
+    finish_reason: string | null;
   }>;
   usage?: {
     prompt_tokens: number;
@@ -76,6 +133,7 @@ export interface ChatCompletionsResponse {
 export interface ResponsesInputItem {
   role?: 'system' | 'developer' | 'user' | 'assistant' | 'tool';
   content: string | Array<string | { type: string; text: string }>;
+  type?: 'message';
 }
 
 /** Request body accepted by `/v1/responses`. */
@@ -86,6 +144,10 @@ export interface ResponsesRequest {
   temperature?: number;
   top_p?: number;
   max_output_tokens?: number;
+  tools?: ChatTool[];
+  tool_choice?: 'auto' | 'none' | 'required' | Record<string, unknown>;
+  text?: { format?: Record<string, unknown> };
+  stream?: boolean;
 }
 
 /** Response body returned by `/v1/responses`. */
@@ -111,4 +173,39 @@ export interface ResponsesResponse {
     output_tokens: number;
     total_tokens: number;
   };
+}
+
+/** Request body accepted by `/v1/embeddings`. */
+export interface EmbeddingsRequest {
+  model: string;
+  input: string | string[];
+  encoding_format?: 'float' | 'base64';
+  dimensions?: number;
+  user?: string;
+}
+
+/** Response body returned by `/v1/embeddings`. */
+export interface EmbeddingsResponse {
+  object: 'list';
+  model: string;
+  data: Array<{ object: 'embedding'; index: number; embedding: number[] }>;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+}
+
+/** One model entry in `/v1/models` listings. */
+export interface ModelEntry {
+  id: string;
+  object: 'model';
+  created: number;
+  owned_by: string;
+}
+
+/** Response body returned by `/v1/models` and `/v1/models/{model}`. */
+export interface ModelsResponse {
+  object: 'list';
+  data: ModelEntry[];
 }

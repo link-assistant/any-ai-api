@@ -48,9 +48,11 @@ describe('publishable package metadata', () => {
 
   it('defines a globally installable CLI command', () => {
     expect(packageJson.bin).toEqual({
+      'any-ai-api': './bin/any-ai-api.js',
       'example-package-name': './bin/example-package-name.js',
     });
     expect(existsSync('bin/example-package-name.js')).toBe(true);
+    expect(existsSync('bin/any-ai-api.js')).toBe(true);
   });
 
   it('runs package functions through the CLI command', () => {

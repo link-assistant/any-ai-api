@@ -12,11 +12,13 @@
  * prefer official API access whenever a key or free tier is available.
  */
 
+import { contentToText } from './format.js';
+import { singleChunkStream } from '../streaming.js';
+
 function composePrompt(messages) {
   const parts = [];
   for (const message of messages) {
-    const content =
-      typeof message.content === 'string' ? message.content.trim() : '';
+    const content = contentToText(message.content).trim();
     if (content !== '') {
       parts.push(content);
     }
@@ -62,15 +64,22 @@ export function createWebAccessProvider({ name, models, ask }) {
   const modelList =
     Array.isArray(models) && models.length > 0 ? [...models] : [name];
 
+  const chatCompletion = async ({ messages }) => {
+    const prompt = composePrompt(messages);
+    if (prompt === '') {
+      throw new Error('web-access provider received an empty prompt');
+    }
+    return normalizeAskResult(await ask(prompt));
+  };
+
+  const chatCompletionStream = async function* chatCompletionStream(request) {
+    yield* singleChunkStream(await chatCompletion(request));
+  };
+
   return {
     name,
     models: modelList,
-    async chatCompletion({ messages }) {
-      const prompt = composePrompt(messages);
-      if (prompt === '') {
-        throw new Error('web-access provider received an empty prompt');
-      }
-      return normalizeAskResult(await ask(prompt));
-    },
+    chatCompletion,
+    chatCompletionStream,
   };
 }

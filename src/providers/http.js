@@ -233,7 +233,7 @@ export function createHttpClient({
     }
   }
 
-  async function requestStream(url, init = {}) {
+  function requestStream(url, init = {}) {
     return request(url, {
       ...init,
       headers: {

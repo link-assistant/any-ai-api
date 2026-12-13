@@ -36,6 +36,16 @@ export default [
         AbortSignal: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
+        // Standard web/universal globals available in Node, Bun, and Deno
+        URLSearchParams: 'readonly',
+        TextDecoder: 'readonly',
+        TextEncoder: 'readonly',
+        Response: 'readonly',
+        Request: 'readonly',
+        Headers: 'readonly',
+        ReadableStream: 'readonly',
+        crypto: 'readonly',
+        structuredClone: 'readonly',
         // Runtime-specific globals
         Bun: 'readonly',
         Deno: 'readonly',
@@ -71,9 +81,9 @@ export default [
       'local/no-changelog-comments': [
         'warn',
         {
-          // GitHub's X-GitHub-Api-Version header value is a protocol
-          // constant, not a reference to a changelog entry.
-          allow: ['2022-11-28'],
+          // Provider API version constants use date-shaped strings but are
+          // protocol values, not references to changelog entries.
+          allow: ['2022-11-28', '2023-06-01', '2024-10-21'],
         },
       ],
       'spaced-comment': ['error', 'always', { markers: ['/'] }],

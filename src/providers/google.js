@@ -165,6 +165,21 @@ function convertMessages(messages) {
   };
 }
 
+const DROPPED_SCHEMA_KEYS = new Set([
+  '$schema',
+  'additionalProperties',
+  'strict',
+]);
+const NESTED_SCHEMA_KEYS = new Set(['items', 'anyOf', 'oneOf', 'allOf']);
+
+function sanitizeProperties(properties, depth) {
+  const result = {};
+  for (const [name, child] of Object.entries(properties)) {
+    result[name] = sanitizeSchema(child, depth);
+  }
+  return result;
+}
+
 function sanitizeSchema(schema, depth = 0) {
   if (depth > 20 || !schema || typeof schema !== 'object') {
     return schema;
@@ -174,24 +189,12 @@ function sanitizeSchema(schema, depth = 0) {
   }
   const result = {};
   for (const [key, value] of Object.entries(schema)) {
-    if (
-      key === '$schema' ||
-      key === 'additionalProperties' ||
-      key === 'strict'
-    ) {
+    if (DROPPED_SCHEMA_KEYS.has(key)) {
       continue;
     }
     if (key === 'properties' && value && typeof value === 'object') {
-      result.properties = {};
-      for (const [name, child] of Object.entries(value)) {
-        result.properties[name] = sanitizeSchema(child, depth + 1);
-      }
-    } else if (
-      key === 'items' ||
-      key === 'anyOf' ||
-      key === 'oneOf' ||
-      key === 'allOf'
-    ) {
+      result.properties = sanitizeProperties(value, depth + 1);
+    } else if (NESTED_SCHEMA_KEYS.has(key)) {
       result[key] = sanitizeSchema(value, depth + 1);
     } else {
       result[key] = value;
@@ -250,50 +253,50 @@ function convertToolConfig(toolChoice) {
   return undefined;
 }
 
-function buildGenerationConfig(request) {
-  const config = {};
-  if (request.temperature !== undefined) {
-    config.temperature = request.temperature;
-  }
-  if (request.topP !== undefined) {
-    config.topP = request.topP;
-  }
-  if (request.topK !== undefined) {
-    config.topK = request.topK;
-  }
-  if (request.maxTokens !== undefined) {
-    config.maxOutputTokens = request.maxTokens;
-  } else {
-    config.maxOutputTokens = DEFAULT_MAX_TOKENS;
-  }
-  if (request.stop !== undefined) {
-    config.stopSequences = Array.isArray(request.stop)
-      ? request.stop
-      : [request.stop];
-  }
-  if (request.n !== undefined) {
-    config.candidateCount = request.n;
-  }
-  if (request.seed !== undefined) {
-    config.seed = request.seed;
-  }
-  if (request.presencePenalty !== undefined) {
-    config.presencePenalty = request.presencePenalty;
-  }
-  if (request.frequencyPenalty !== undefined) {
-    config.frequencyPenalty = request.frequencyPenalty;
-  }
-  if (request.responseFormat?.type === 'json_object') {
-    config.responseMimeType = 'application/json';
-  } else if (request.responseFormat?.type === 'json_schema') {
-    config.responseMimeType = 'application/json';
-    const schema =
-      request.responseFormat.json_schema?.schema ??
-      request.responseFormat.json_schema;
-    if (schema && typeof schema === 'object') {
-      config.responseSchema = sanitizeSchema(schema);
+function assignDefined(target, values) {
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined) {
+      target[key] = value;
     }
   }
+}
+
+function applyResponseFormat(config, responseFormat) {
+  if (responseFormat?.type === 'json_object') {
+    config.responseMimeType = 'application/json';
+    return;
+  }
+  if (responseFormat?.type !== 'json_schema') {
+    return;
+  }
+  config.responseMimeType = 'application/json';
+  const schema =
+    responseFormat.json_schema?.schema ?? responseFormat.json_schema;
+  if (schema && typeof schema === 'object') {
+    config.responseSchema = sanitizeSchema(schema);
+  }
+}
+
+function buildGenerationConfig(request) {
+  const config = {
+    maxOutputTokens: request.maxTokens ?? DEFAULT_MAX_TOKENS,
+  };
+  assignDefined(config, {
+    temperature: request.temperature,
+    topP: request.topP,
+    topK: request.topK,
+    stopSequences:
+      request.stop === undefined
+        ? undefined
+        : Array.isArray(request.stop)
+          ? request.stop
+          : [request.stop],
+    candidateCount: request.n,
+    seed: request.seed,
+    presencePenalty: request.presencePenalty,
+    frequencyPenalty: request.frequencyPenalty,
+  });
+  applyResponseFormat(config, request.responseFormat);
   return config;
 }
 
@@ -348,11 +351,8 @@ function toChatResult(payload) {
   const result = {
     content: text,
     finishReason:
-      parts.some((part) => part?.functionCall) ||
-      candidate?.finishReason === 'STOP'
-        ? toolCalls.length > 0
-          ? 'tool_calls'
-          : mapFinishReason(candidate?.finishReason)
+      toolCalls.length > 0
+        ? 'tool_calls'
         : mapFinishReason(candidate?.finishReason),
   };
   if (toolCalls.length > 0) {

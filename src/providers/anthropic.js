@@ -2,9 +2,9 @@
  * Anthropic Messages API provider.
  *
  * Anthropic's native protocol differs from OpenAI's in three important ways:
- * the system prompt is a top-level field, tool results are user content blocks
- * rather than tool-role messages, and images are typed blocks. This adapter
- * translates both directions so an OpenAI client can talk to Claude models
+ * the system prompt is a top-level field, tool results are user content
+ * blocks, and images are typed blocks. This adapter translates both
+ * directions so an OpenAI client can talk to Claude models
  * through the same `/v1/chat/completions` route as every other provider.
  */
 
@@ -205,7 +205,7 @@ function structuredOutputInstruction(responseFormat) {
   return '';
 }
 
-function buildBody(request, { maxTokens, apiVersion }) {
+function buildBody(request, { maxTokens }) {
   const { system, messages } = convertMessages(request.messages);
   const systemParts = [...system];
   const instruction = structuredOutputInstruction(request.responseFormat);
@@ -214,7 +214,7 @@ function buildBody(request, { maxTokens, apiVersion }) {
   }
   const body = {
     model: request.model,
-    max_tokens: request.maxTokens ?? request.maxCompletionTokens ?? maxTokens,
+    max_tokens: request.maxTokens ?? maxTokens,
     messages,
     ...(systemParts.length > 0 ? { system: systemParts.join('\n\n') } : {}),
     ...(request.temperature !== undefined
@@ -244,7 +244,7 @@ function buildBody(request, { maxTokens, apiVersion }) {
       body.tool_choice = toolChoice;
     }
   }
-  return { body, apiVersion };
+  return { body };
 }
 
 function toChatResult(payload) {
@@ -287,78 +287,90 @@ function toChatResult(payload) {
   return result;
 }
 
+function messageStartChunks(payload) {
+  const usage = normalizeUsage(payload?.message?.usage);
+  return usage ? [{ usage: { ...usage, completion_tokens: 0 } }] : [];
+}
+
+function contentBlockStartChunks(payload) {
+  const block = payload?.content_block;
+  if (block?.type !== 'tool_use') {
+    return [];
+  }
+  return [
+    {
+      toolCallDeltas: [
+        {
+          index: payload.index ?? 0,
+          id: block.id,
+          type: 'function',
+          function: { name: block.name, arguments: '' },
+        },
+      ],
+    },
+  ];
+}
+
+function contentBlockDeltaChunks(payload) {
+  const delta = payload?.delta;
+  if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
+    return [{ contentDelta: delta.text }];
+  }
+  if (delta?.type === 'thinking_delta' && typeof delta.thinking === 'string') {
+    return [{ reasoningDelta: delta.thinking }];
+  }
+  if (
+    delta?.type === 'input_json_delta' &&
+    typeof delta.partial_json === 'string'
+  ) {
+    return [
+      {
+        toolCallDeltas: [
+          {
+            index: payload.index ?? 0,
+            type: 'function',
+            function: { arguments: delta.partial_json },
+          },
+        ],
+      },
+    ];
+  }
+  return [];
+}
+
+function messageDeltaChunks(payload) {
+  const chunk = {};
+  if (payload?.delta?.stop_reason) {
+    chunk.finishReason = mapFinishReason(payload.delta.stop_reason);
+  }
+  const usage = normalizeUsage(payload?.usage);
+  if (usage) {
+    chunk.usage = { prompt_tokens: 0, ...usage };
+  }
+  return Object.keys(chunk).length > 0 ? [chunk] : [];
+}
+
+const STREAM_HANDLERS = {
+  message_start: messageStartChunks,
+  content_block_start: contentBlockStartChunks,
+  content_block_delta: contentBlockDeltaChunks,
+  message_delta: messageDeltaChunks,
+};
+
 function* streamChunks(event) {
   const payload = parseSseJson(event.data);
-  switch (event.event ?? payload?.type) {
-    case 'message_start': {
-      const usage = normalizeUsage(payload?.message?.usage);
-      if (usage) {
-        yield { usage: { ...usage, completion_tokens: 0 } };
-      }
-      return;
-    }
-    case 'content_block_start': {
-      const block = payload?.content_block;
-      if (block?.type === 'tool_use') {
-        yield {
-          toolCallDeltas: [
-            {
-              index: payload.index ?? 0,
-              id: block.id,
-              type: 'function',
-              function: { name: block.name, arguments: '' },
-            },
-          ],
-        };
-      }
-      return;
-    }
-    case 'content_block_delta': {
-      const delta = payload?.delta;
-      if (delta?.type === 'text_delta' && typeof delta.text === 'string') {
-        yield { contentDelta: delta.text };
-      } else if (
-        delta?.type === 'thinking_delta' &&
-        typeof delta.thinking === 'string'
-      ) {
-        yield { reasoningDelta: delta.thinking };
-      } else if (
-        delta?.type === 'input_json_delta' &&
-        typeof delta.partial_json === 'string'
-      ) {
-        yield {
-          toolCallDeltas: [
-            {
-              index: payload.index ?? 0,
-              type: 'function',
-              function: { arguments: delta.partial_json },
-            },
-          ],
-        };
-      }
-      return;
-    }
-    case 'message_delta': {
-      const chunk = {};
-      if (payload?.delta?.stop_reason) {
-        chunk.finishReason = mapFinishReason(payload.delta.stop_reason);
-      }
-      const usage = normalizeUsage(payload?.usage);
-      if (usage) {
-        chunk.usage = { prompt_tokens: 0, ...usage };
-      }
-      yield chunk;
-      return;
-    }
-    case 'error': {
-      throw new ProviderError(
-        `Anthropic stream error: ${payload?.error?.message ?? 'unknown error'}`,
-        { status: 502, code: 'upstream_error', retryable: false }
-      );
-    }
-    default:
-      return;
+  const type = event.event ?? payload?.type;
+  if (type === 'error') {
+    throw new ProviderError(
+      `Anthropic stream error: ${payload?.error?.message ?? 'unknown error'}`,
+      { status: 502, code: 'upstream_error', retryable: false }
+    );
   }
+  const handler = STREAM_HANDLERS[type];
+  if (!handler) {
+    return;
+  }
+  yield* handler(payload);
 }
 
 /**
@@ -436,7 +448,7 @@ export function createAnthropicProvider({
   };
 
   const chatCompletion = async (request) => {
-    const { body } = buildBody(request, { maxTokens, apiVersion });
+    const { body } = buildBody(request, { maxTokens });
     const { payload } = await client.requestJson(`${root}/messages`, {
       method: 'POST',
       headers: requestHeaders(),
@@ -447,7 +459,7 @@ export function createAnthropicProvider({
   };
 
   const chatCompletionStream = async function* chatCompletionStream(request) {
-    const { body } = buildBody(request, { maxTokens, apiVersion });
+    const { body } = buildBody(request, { maxTokens });
     const response = await client.requestStream(`${root}/messages`, {
       method: 'POST',
       headers: requestHeaders(true),
@@ -458,32 +470,24 @@ export function createAnthropicProvider({
     let completionTokens = 0;
     for await (const event of parseSse(response)) {
       for (const chunk of streamChunks(event)) {
-        if (chunk.usage) {
-          if (chunk.usage.prompt_tokens > 0) {
-            promptTokens = chunk.usage.prompt_tokens;
-          }
-          if (chunk.usage.completion_tokens > 0) {
-            completionTokens = chunk.usage.completion_tokens;
-          }
-          const merged = {
-            ...chunk,
-            usage:
-              chunk.finishReason === undefined
-                ? {
-                    prompt_tokens: promptTokens,
-                    completion_tokens: completionTokens,
-                    total_tokens: promptTokens + completionTokens,
-                  }
-                : {
-                    prompt_tokens: promptTokens,
-                    completion_tokens: completionTokens,
-                    total_tokens: promptTokens + completionTokens,
-                  },
-          };
-          yield merged;
-        } else {
+        if (!chunk.usage) {
           yield chunk;
+          continue;
         }
+        if (chunk.usage.prompt_tokens > 0) {
+          promptTokens = chunk.usage.prompt_tokens;
+        }
+        if (chunk.usage.completion_tokens > 0) {
+          completionTokens = chunk.usage.completion_tokens;
+        }
+        yield {
+          ...chunk,
+          usage: {
+            prompt_tokens: promptTokens,
+            completion_tokens: completionTokens,
+            total_tokens: promptTokens + completionTokens,
+          },
+        };
       }
     }
   };

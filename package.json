@@ -1,11 +1,12 @@
 {
   "name": "@link-foundation/example-package-name",
   "version": "0.11.31",
-  "description": "A JavaScript/TypeScript package template for AI-driven development",
+  "description": "OpenAI-compatible API gateway for many AI providers, with a pluggable registry and browser-driven web access",
   "type": "module",
   "main": "src/index.js",
   "types": "src/index.d.ts",
   "bin": {
+    "any-ai-api": "./bin/any-ai-api.js",
     "example-package-name": "./bin/example-package-name.js"
   },
   "files": [
@@ -23,6 +24,10 @@
     "./server": {
       "types": "./src/server.d.ts",
       "import": "./src/server.js"
+    },
+    "./config": {
+      "types": "./src/config.d.ts",
+      "import": "./src/config.js"
     }
   },
   "scripts": {
@@ -48,9 +53,13 @@
     "changeset:status": "changeset status --since=origin/main"
   },
   "keywords": [
-    "template",
-    "javascript",
-    "typescript",
+    "openai",
+    "api",
+    "gateway",
+    "llm",
+    "providers",
+    "anthropic",
+    "gemini",
     "ai-driven"
   ],
   "author": "",

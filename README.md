@@ -13,8 +13,14 @@ validated end to end with npm trusted publishing.
 
 ## Features
 
-- **OpenAI-compatible API**: `GET /v1/models`, `POST /v1/chat/completions`, and `POST /v1/responses` so existing OpenAI clients work unchanged
-- **Pluggable providers**: A provider registry with a deterministic offline `echo` provider, an `openai-compatible` upstream provider, and a `web-access` provider that drives a provider's website through a real browser
+- **OpenAI-compatible API**: `GET /v1/models`, `GET /v1/models/{model}`, `POST /v1/chat/completions`, `POST /v1/responses`, and `POST /v1/embeddings` so existing OpenAI clients work unchanged
+- **Many providers**: ~35 built-in presets (OpenAI, Anthropic, Google Gemini, Azure OpenAI, DeepSeek, Groq, OpenRouter, and more) enabled by environment variables, plus a pluggable registry with aliases, `provider/model` prefixes, wildcards, and fallback chains
+- **Streaming**: server-sent-events for chat completions and responses, with per-provider translation (OpenAI, Anthropic, Gemini, Azure)
+- **Tool calling and multimodal input**: tools, tool choice, structured output, images, and sampling parameters are validated and forwarded
+- **Reliability**: upstream timeouts, retries with backoff, `Retry-After` handling, cancellation propagation, and redacted errors
+- **Operations**: optional bearer auth, CORS allowlist, rate limiting, request IDs, structured logs, health endpoint, configurable body limits
+- **CLI**: `any-ai-api serve` starts the gateway from environment variables or a JSON / Links Notation (`.lino`) config file; `any-ai-api --list-providers` prints the catalog
+- **Web access**: a `web-access` provider that drives a provider's website through a real browser (opt-in, with terms-of-service warnings)
 - **Multi-runtime support**: Works with Bun, Node.js, and Deno
 - **Universal testing**: Uses [test-anywhere](https://github.com/link-foundation/test-anywhere) for cross-runtime tests
 - **Automated releases**: Changesets-based versioning with GitHub Actions
@@ -113,27 +119,48 @@ node bin/example-package-name.js add 2 3
 
 The server exposes the OpenAI endpoints clients expect:
 
-| Route                  | Method | Description                                                                             |
-| ---------------------- | ------ | --------------------------------------------------------------------------------------- |
-| `/v1/models`           | GET    | Lists the models served by every registered provider                                    |
-| `/v1/chat/completions` | POST   | Runs a chat completion against the provider that serves the requested model             |
-| `/v1/responses`        | POST   | Runs the Responses dialect (`input` in, response object out) through the same providers |
+| Route                  | Method | Description                                                                                                        |
+| ---------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| `/v1/models`           | GET    | Lists the models served by every registered provider                                                               |
+| `/v1/models/{model}`   | GET    | Retrieves one model entry                                                                                          |
+| `/v1/chat/completions` | POST   | Runs a chat completion against the provider that serves the requested model; `stream: true` streams SSE chunks     |
+| `/v1/responses`        | POST   | Runs the Responses dialect (`input` in, response object out) through the same providers; supports streaming events |
+| `/v1/embeddings`       | POST   | Serves embeddings from providers that expose them                                                                  |
+| `/health`              | GET    | Liveness probe with uptime and provider count                                                                      |
 
 Requests and responses follow the OpenAI shapes: a chat request carries
-`model` and `messages` (plus optional `temperature`, `top_p`, and
-`max_tokens`), and a completion response carries `id`, `object`, `created`,
-`model`, `choices`, and `usage`. A responses request carries `model` and
-`input` (a string or a list of input items, plus optional `instructions`,
-`temperature`, `top_p`, and `max_output_tokens`) and replies with the
-`response` object carrying `output` messages. Errors use the OpenAI error
-shape with a `type` such as `invalid_request_error`, `model_not_found`, or
-`api_error`.
+`model` and `messages` (string content or content-part arrays for images),
+plus optional `temperature`, `top_p`, `max_tokens`, `stop`, `seed`,
+`presence_penalty`, `frequency_penalty`, `logprobs`, `reasoning_effort`,
+`tools`, `tool_choice`, `parallel_tool_calls`, `response_format`, and
+`stream`/`stream_options`. A completion response carries `id`, `object`,
+`created`, `model`, `choices` (with `tool_calls` and `reasoning_content` when
+the provider returns them), and `usage`. A responses request carries `model`
+and `input` (a string or a list of input items, plus optional `instructions`,
+`temperature`, `top_p`, `max_output_tokens`, `tools`, `text.format`, and
+`stream`) and replies with the `response` object carrying `output` messages.
+Errors use the OpenAI error shape with a `type` such as
+`invalid_request_error`, `model_not_found`, or `api_error`, and every response
+carries an `x-request-id` header for tracing.
+
+### Streaming example
+
+```bash
+curl http://127.0.0.1:3000/v1/chat/completions \
+  -H 'content-type: application/json' \
+  -d '{"model": "echo", "messages": [{"role": "user", "content": "Hello"}], "stream": true}'
+```
+
+The response is a sequence of `chat.completion.chunk` SSE events ending with
+`data: [DONE]`. Providers without a native stream (for example web-access)
+fall back to a single chunk carrying the full answer.
 
 ### Providers
 
 A provider is any object with a `name`, a `models` list (or an async
-`listModels()` discovery method), and a `chatCompletion(request)` method.
-Three providers ship with the package:
+`listModels()` discovery method), and a `chatCompletion(request)` method;
+providers may also implement `chatCompletionStream`, `embeddings`, and accept
+an abort `signal`. The package ships these factories:
 
 - **`echo`** (`createEchoProvider`): deterministic and offline. Replies with
   the last message and reports token estimates derived from message length.
@@ -141,8 +168,19 @@ Three providers ship with the package:
 - **`openai-compatible`** (`createOpenAiCompatibleProvider`): proxies to any
   endpoint that speaks the OpenAI protocol (OpenAI, DeepSeek, and other
   compatible gateways or local servers). Accepts `baseUrl`, optional `apiKey`
-  (sent as a bearer token), optional extra `headers`, and either a static
-  `models` list or upstream model discovery via `GET /models`.
+  (bearer by default), auth-style and header overrides, extra headers/query/
+  body, static or discovered models, and resilience options.
+- **`anthropic`** (`createAnthropicProvider`): native Anthropic Messages API
+  translation (system extraction, `tool_use`/`tool_result`, images, SSE
+  events, model discovery).
+- **`google`** (`createGoogleProvider`): native Gemini translation
+  (`contents`, `systemInstruction`, `functionCall`/`functionResponse`,
+  `usageMetadata`, embeddings, model discovery).
+- **`azure`** (`createAzureOpenAiProvider`): Azure OpenAI deployment routes
+  with `api-key` auth and `api-version`.
+- **Catalog** (`createProviderFromCatalog`, `createProvidersFromEnv`): ~35
+  provider presets selected by id or discovered from environment keys. See
+  [docs/providers.md](docs/providers.md) for the full matrix.
 - **`web-access`** (`createWebAccessProvider`): serves models through an
   injected `ask(prompt)` function, so any website-driven answer source can be
   plugged in. Pair it with `launchWebAccessSession` to drive a real browser
@@ -279,6 +317,93 @@ The router also serves a Responses dialect at
 `/api/services/codex/v1`, which this package's own `/v1/responses` route can
 front with the same provider.
 
+### CLI
+
+```bash
+npx any-ai-api serve                 # start from environment variables
+npx any-ai-api serve --echo          # offline server with the echo provider
+npx any-ai-api serve --config gateway.lino
+npx any-ai-api --list-providers      # print the provider catalog and exit
+npx any-ai-api --help
+```
+
+`serve` binds `PORT`/`HOST` (default `127.0.0.1:3000`) and accepts `--api-key`
+(repeatable), `--cors`, `--rate-limit <max>/<windowMs>`, `--include-local`,
+and `--echo`. It shuts down gracefully on SIGINT/SIGTERM and logs structured
+JSON events.
+
+### Environment bootstrap
+
+Setting a provider key enables that provider automatically — no config file
+needed. Copy [`.env.example`](.env.example) and fill in what you use:
+
+```bash
+OPENAI_API_KEY=sk-...            # -> openai provider
+ANTHROPIC_API_KEY=sk-ant-...     # -> anthropic provider
+GOOGLE_API_KEY=...               # -> google provider
+ANY_AI_API_INCLUDE_LOCAL=1       # -> ollama, lmstudio, llamacpp, vllm
+```
+
+Server-level variables: `ANY_AI_API_KEYS` (required client bearer keys),
+`ANY_AI_API_CORS_ORIGINS`, `ANY_AI_API_RATE_LIMIT_MAX`,
+`ANY_AI_API_RATE_LIMIT_WINDOW_MS`, `ANY_AI_API_BODY_LIMIT_BYTES`,
+`ANY_AI_API_REQUEST_TIMEOUT_MS`, `ANY_AI_API_TRUST_PROXY`. The full provider
+matrix lives in [docs/providers.md](docs/providers.md).
+
+### Configuration files
+
+`--config` accepts JSON or Links Notation (`.lino`), the portable text format
+of the [associative technology stack](https://github.com/link-assistant/formal-ai/blob/main/docs/associative-tech-stack.md):
+
+```lino
+# gateway.lino
+config:
+  useEnv true
+  port 3000
+  aliases aliases_link
+  fallbacks fallbacks_link
+
+aliases_link:
+  fast groq/llama-3.3-70b
+
+fallbacks_link:
+  gpt-4o fallbacks_gpt_4o
+
+fallbacks_gpt_4o:
+  groq/llama-3.3-70b
+```
+
+The same shape works as JSON (`{"useEnv": true, "port": 3000, ...}`). Config
+keys: `providers` (explicit `echo`, `openai-compatible`, or catalog `id`
+entries), `aliases`, `fallbacks` (per-model chains, `*` as catch-all),
+`defaultProvider` (wildcard for unknown models), `modelsCacheTtlMs`,
+`useEnv` (default true; explicit providers replace discovery), and `server`
+(apiKeys, cors, rateLimit, bodyLimitBytes, requestTimeoutMs, trustProxy).
+`parseLinksNotation`/`formatLinksNotation` are exported from the main entry
+for reading and writing the format in code.
+
+### Model routing
+
+Model ids resolve in this order: alias, `provider/model` prefix, exact model
+match, wildcard provider (`models: ['*']`), and `defaultProvider`. Provider
+model lists are discovered lazily and cached (`modelsCacheTtlMs`, default
+60s); a provider that fails discovery does not break `/v1/models` for the
+others. `fallbacks` chain a model to other providers when the first fails
+with a retryable error (429/5xx/network), honoring upstream `Retry-After`.
+
+### Server security options
+
+All controls are opt-in and log their active policy at startup:
+
+| Option             | Env                             | Effect                                           |
+| ------------------ | ------------------------------- | ------------------------------------------------ |
+| `apiKeys`          | `ANY_AI_API_KEYS`               | Require a bearer token from this list            |
+| `cors`             | `ANY_AI_API_CORS_ORIGINS`       | Allowlisted browser origins (`*` allows any)     |
+| `rateLimit`        | `ANY_AI_API_RATE_LIMIT_*`       | Per-client request cap with `Retry-After` on 429 |
+| `bodyLimitBytes`   | `ANY_AI_API_BODY_LIMIT_BYTES`   | Request body cap (413 when exceeded)             |
+| `requestTimeoutMs` | `ANY_AI_API_REQUEST_TIMEOUT_MS` | Abort slow requests (408 when exceeded)          |
+| `trustProxy`       | `ANY_AI_API_TRUST_PROXY`        | Trust `x-forwarded-for` for rate-limit buckets   |
+
 ### Testing the web-access path
 
 Real-site behaviour depends on the target site and on bot detection, so the
@@ -301,15 +426,20 @@ default suite and CI stay green without a browser.
 
 Deferred from the initial version of the product issue:
 
-- Telegram bot front ends
-- Integration with the agent-commander ecosystem
-- Adoption of the formal-ai associative technology stack where possible:
-  its runtime components (link stores, Links Notation, `lino-arguments`,
-  `lino-i18n`) target Formal AI's knowledge-store product, while this
-  package is a stateless OpenAI-compatible gateway with no storage, CLI, or
-  i18n layer, so none of them apply without adding dependencies the main
-  library does not take. browser-commander already pulls `command-stream`
-  from the stack. Revisit if knowledge-storage features land.
+- Telegram bot front ends as a first-class provider. Telegram can be reached
+  today through the web-access provider (drive Telegram Web in a logged-in
+  browser session), but a dedicated bot provider needs a Telegram dependency
+  and long-poll/webhook handling, which the dependency-free core does not take.
+- Integration with the [agent-commander](https://github.com/link-assistant/agent-commander)
+  ecosystem: it targets runtimes with newer engine requirements than this
+  package supports and would add a runtime dependency; revisit when the
+  dependency budget allows.
+- Adoption of the remaining formal-ai associative technology stack runtime
+  components (link stores, `lino-arguments`, `lino-i18n`) targets Formal AI's
+  knowledge-store product, while this package is a stateless gateway with no
+  storage or i18n layer. Links Notation is already supported for
+  configuration files, and browser-commander pulls `command-stream` from the
+  stack. Revisit if knowledge-storage features land.
 
 ## Project Structure
 
@@ -326,9 +456,14 @@ Deferred from the initial version of the product issue:
 │   ├── index.d.ts        # TypeScript definitions
 │   ├── server.js         # OpenAI-compatible HTTP server
 │   ├── server.d.ts       # Server entry TypeScript definitions
+│   ├── config.js         # Environment and config-file bootstrap
+│   ├── config.d.ts       # Config entry TypeScript definitions
+│   ├── links-notation.js # Links Notation (.lino) reader and writer
 │   ├── chat-completion.js # Chat completions validation and shaping
 │   ├── responses.js      # Responses API validation and shaping
-│   └── providers/        # Registry, echo, openai-compatible, web-access
+│   ├── embeddings.js     # Embeddings validation and shaping
+│   ├── streaming.js      # SSE parsing and writing
+│   └── providers/        # Registry, catalog, native providers, echo, web-access
 ├── tests/                # Test files
 ├── .eslintrc.js          # ESLint configuration
 ├── .prettierrc           # Prettier configuration
@@ -552,11 +687,19 @@ Add regex patterns to `.lycheeignore` to exclude URLs from checks (e.g., local d
 
 `startServer` accepts:
 
-| Option     | Default     | Description                                           |
-| ---------- | ----------- | ----------------------------------------------------- |
-| `registry` | required    | Provider registry created by `createProviderRegistry` |
-| `port`     | `3000`      | Port to bind; `0` picks a free ephemeral port         |
-| `host`     | `127.0.0.1` | Hostname to bind; use `0.0.0.0` to expose publicly    |
+| Option             | Default     | Description                                           |
+| ------------------ | ----------- | ----------------------------------------------------- |
+| `registry`         | required    | Provider registry created by `createProviderRegistry` |
+| `port`             | `3000`      | Port to bind; `0` picks a free ephemeral port         |
+| `host`             | `127.0.0.1` | Hostname to bind; use `0.0.0.0` to expose publicly    |
+| `apiKeys`          | none        | Client bearer keys the server requires                |
+| `cors`             | `false`     | Allowed browser origins, or `['*']`                   |
+| `rateLimit`        | none        | `{ max, windowMs }` per-client request cap            |
+| `bodyLimitBytes`   | 1 MB        | Request body limit                                    |
+| `requestTimeoutMs` | 120000      | Abort slow requests                                   |
+| `trustProxy`       | `false`     | Trust `x-forwarded-for` for rate-limit buckets        |
+| `logger`           | `false`     | Structured JSON request/shutdown logs                 |
+| `fallbacks`        | none        | Per-model fallback chains (also settable in config)   |
 
 `createOpenAiCompatibleProvider` accepts:
 

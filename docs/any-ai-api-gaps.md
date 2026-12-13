@@ -193,7 +193,11 @@ They are listed so a later PR can pick them up without re-analysis.
    OpenAI shape once; native adapters translate to Anthropic/Gemini and back.
    Result shape: `{ content, finishReason, toolCalls?, reasoning?, usage? }`.
 3. **No dependencies.** Node built-ins and web standards only. Providers use an
-   injectable `fetch` for tests and runtimes.
+   injectable `fetch` for tests and runtimes. This also protects the lockfiles:
+   `tests/issue-228-regressions.test.js` asserts `deno.lock` dependencies match
+   `package.json`, and the CI Deno leg runs `--frozen`, so a runtime dependency
+   would require syncing both lockfiles (Deno is not available in every dev
+   environment).
 4. **Every provider gets resilience.** Timeout, retries with exponential
    backoff, `Retry-After`, truncated/redacted error bodies.
 5. **Routing is explicit and cheap.** `provider/model`, aliases, wildcard
@@ -206,8 +210,42 @@ They are listed so a later PR can pick them up without re-analysis.
    configurable body limit and timeouts.
 8. **Web access remains opt-in and clearly separated.** It is never enabled by
    environment auto-discovery, and the existing ToS warnings stay.
+9. **Links Notation where possible (issue #7).** Configuration files accept
+   `.lino` documents through a small dependency-free reader/writer
+   (`src/links-notation.js`) that speaks the indented-object subset emitted by
+   `lino-objects-codec`. The other stack runtime components (link stores,
+   `lino-arguments`, `lino-i18n`) target Formal AI's knowledge-store product
+   and would add dependencies the stateless gateway does not take.
+10. **Bun-first for development, npm for the package declaration.** Dev and
+    test commands are Bun-first (`bun test --timeout 30000`, `bunfig.toml`
+    points the test root at `./tests`), while `devEngines.packageManager`
+    stays `npm` because the release flow (`scripts/check-package-manager.mjs`)
+    requires npm and `bun.lock` would be a foreign lockfile.
+11. **One added changeset per PR.** CI (`scripts/validate-changeset.mjs`)
+    counts changeset files _added_ by the PR; `issue-7-initial-version.md`
+    already landed on `main` with PR #8, so this PR adds exactly one new
+    changeset (`.changeset/issue-7-provider-expansion.md`) instead of editing
+    the merged one.
 
-## 5. Implementation checklist
+## 5. Issue #7 requirements map
+
+| Requirement (issue #7)                                         | Status      | Where                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI-compatible API: chat completions and responses          | Delivered   | `src/server.js`, `src/chat-completion.js`, `src/responses.js`                                                                                                                                                                                                                         |
+| Industry-leading OpenAI standards, starting with chats         | Delivered   | Chat completions first; responses, embeddings, models, health added                                                                                                                                                                                                                   |
+| Free/paid website access (DeepSeek, Yandex Alice, and similar) | Delivered   | `web-access` provider + `launchWebAccessSession` (browser-commander)                                                                                                                                                                                                                  |
+| Use browser-commander for web-based access                     | Delivered   | `src/providers/browser-commander-session.js`                                                                                                                                                                                                                                          |
+| Telegram bots with free/paid access via Telegram               | Partial     | Reachable today through web-access (drive Telegram Web in a logged-in session; documented in `docs/providers.md`). A dedicated bot provider is undelivered: it needs a Telegram dependency and long-poll/webhook handling, which conflicts with the dependency-free core (decision 3) |
+| Build on agent-commander                                       | Undelivered | `agent-commander` requires newer engine versions than this package supports (Node >= 20) and would add a runtime dependency (decision 3). Recorded for a later PR                                                                                                                     |
+| Use the formal-ai associative technology stack where possible  | Partial     | Links Notation `.lino` config files delivered dependency-free (decision 9); other stack components deferred with rationale                                                                                                                                                            |
+| Warn that some products' terms prevent API use                 | Delivered   | README ToS warning blocks; `docs/providers.md` repeats them                                                                                                                                                                                                                           |
+| Always recommend direct API access when available              | Delivered   | README guidance blocks; catalog metadata (`docs`, `freeTier`) surfaced by `--list-providers` and `docs/providers.md`                                                                                                                                                                  |
+| Serve students and small businesses on little money            | Delivered   | Free-tier flags in the catalog, local-provider presets, offline echo provider                                                                                                                                                                                                         |
+
+Undelivered items are recorded here and in the README roadmap so the work can
+resume without re-deriving the rationale.
+
+## 6. Implementation checklist
 
 Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
 
@@ -229,58 +267,62 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
       streaming, model discovery.
 - [x] `src/providers/google.js` — `generateContent` translation, tools, images,
       structured output, streaming, embeddings, model discovery.
-- [ ] `src/providers/azure-openai.js` — deployment routes, `api-key`,
+- [x] `src/providers/azure-openai.js` — deployment routes, `api-key`,
       `api-version`, embeddings.
-- [ ] `src/providers/catalog.js` — ~35 provider presets, env discovery,
+- [x] `src/providers/catalog.js` — ~35 provider presets, env discovery,
       local-provider opt-in, docs metadata.
-- [ ] `src/providers/registry.js` — aliases, `provider/model`, wildcards,
+- [x] `src/providers/registry.js` — aliases, `provider/model`, wildcards,
       cached discovery, fallbacks, deduped model listing.
-- [ ] `src/providers/echo.js` — content parts, streaming, deterministic
+- [x] `src/providers/echo.js` — content parts, streaming, deterministic
       embeddings.
-- [ ] `src/providers/web-access.js` — content parts, streaming fallback.
+- [x] `src/providers/web-access.js` — content parts, streaming fallback.
 
 ### Server and configuration
 
-- [ ] `src/config.js` — env and JSON config, validation, server settings.
-- [ ] `src/server.js` — streaming (chat + responses), embeddings, model
+- [x] `src/config.js` — env and JSON/Links-Notation config, validation,
+      server settings.
+- [x] `src/links-notation.js` — dependency-free `.lino` reader/writer.
+- [x] `src/server.js` — streaming (chat + responses), embeddings, model
       retrieve, health, CORS, bearer auth, rate limit, request IDs, logs, timeouts,
       aborts, error mapping, fallbacks, body limit.
-- [ ] `src/embeddings.js` — validation and response shaping.
-- [ ] `src/chat-completion.js` — full OpenAI request validation (tools,
+- [x] `src/embeddings.js` — validation and response shaping.
+- [x] `src/chat-completion.js` — full OpenAI request validation (tools,
       multimodal, structured output, sampling, stream options) and response shapes.
-- [ ] `src/responses.js` — Responses streaming events, tools, `text.format`.
-- [ ] `bin/any-ai-api.js` — `serve`, `--list-providers`, `--config`, env
+- [x] `src/responses.js` — Responses streaming events, tools, `text.format`.
+- [x] `bin/any-ai-api.js` — `serve`, `--list-providers`, `--config`, env
       bootstrap, graceful shutdown.
 
 ### Documentation and types
 
-- [ ] `README.md` — provider matrix, env vars, streaming, tools, images,
-      routing, auth, rate limits, deployment, security checklist.
-- [ ] `docs/providers.md` — per-provider base URL/auth/quirks/free tiers.
-- [ ] `.env.example`.
-- [ ] `src/index.d.ts`, `src/server.d.ts` — complete public types.
-- [ ] `.changeset/issue-7-initial-version.md` — extend the existing entry
-      (the PR already carries one changeset; do not add a second).
+- [x] `README.md` — provider matrix, env vars, streaming, tools, images,
+      routing, auth, rate limits, CLI, deployment, security checklist.
+- [x] `docs/providers.md` — per-provider base URL/auth/quirks/free tiers.
+- [x] `.env.example`.
+- [x] `src/index.d.ts`, `src/server.d.ts`, `src/config.d.ts` — complete public types.
+- [x] `.changeset/issue-7-provider-expansion.md` — one added changeset for this
+      PR (the merged `issue-7-initial-version.md` stays untouched; CI counts
+      only files _added_ by the PR).
 
 ### Tests
 
-- [ ] OpenAI-compatible: name, auth styles, retries, timeout, stream parsing,
+- [x] OpenAI-compatible: name, auth styles, retries, timeout, stream parsing,
       embeddings, model mapping.
-- [ ] Anthropic: system extraction, tool results, images, response mapping,
+- [x] Anthropic: system extraction, tool results, images, response mapping,
       streaming, model list.
-- [ ] Gemini: contents/system/tools/images/config, response/usage mapping,
+- [x] Gemini: contents/system/tools/images/config, response/usage mapping,
       streaming, embeddings, model list.
-- [ ] Azure: deployment URL, auth header, query, embeddings.
-- [ ] Registry: prefix routing, aliases, wildcard, cache, fallback, dedupe.
-- [ ] Server: streaming chat/responses, embeddings, models retrieve, health,
+- [x] Azure: deployment URL, auth header, query, embeddings.
+- [x] Registry: prefix routing, aliases, wildcard, cache, fallback, dedupe.
+- [x] Server: streaming chat/responses, embeddings, models retrieve, health,
       CORS preflight, auth, rate limit, body limit, fallbacks, request IDs,
       provider error mapping, model-list failure isolation.
-- [ ] Catalog/config: env discovery, local opt-in, JSON config validation.
-- [ ] CLI: help, provider list, missing configuration.
+- [x] Catalog/config: env discovery, local opt-in, JSON config validation.
+- [x] Links Notation: reader, writer, round-trip, `.lino` config loading.
+- [x] CLI: help, provider list, missing configuration.
 - [ ] `npm test`, `npm run lint`, `npm run format:check`,
-      `npm run check:duplication` all green.
+      `npm run check:duplication`, and `bun test` all green (final gate).
 
-## 6. How to continue
+## 7. How to continue
 
 ```bash
 # Branch and clone state
@@ -305,7 +347,8 @@ Invariants to preserve:
 - Existing public exports and tests from PR #8 must keep working.
 - Files stay under 1500 lines, ESLint warnings fail changed files, Prettier is
   enforced, and duplicated blocks must stay under the jscpd threshold.
-- Exactly one changeset must describe this PR's package changes.
+- Exactly one changeset file must be _added_ by this PR (CI counts additions,
+  not edits); `.changeset/issue-7-provider-expansion.md` is that file.
 
 Verification beyond unit tests (credential-gated, skipped by default):
 
@@ -315,7 +358,7 @@ ANTHROPIC_API_KEY=... ANY_AI_API_LIVE=1 npm test
 GOOGLE_API_KEY=... ANY_AI_API_LIVE=1 npm test
 ```
 
-## 7. Risk register
+## 8. Risk register
 
 | Risk                                                   | Mitigation                                                                                                       |
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |

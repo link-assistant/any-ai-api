@@ -92,6 +92,25 @@ export function parseDataUrl(url) {
   return { mediaType, data };
 }
 
+const FINISH_REASON_MAP = {
+  length: 'length',
+  max_tokens: 'length',
+  MAX_TOKENS: 'length',
+  tool_calls: 'tool_calls',
+  tool_use: 'tool_calls',
+  function_call: 'tool_calls',
+  content_filter: 'content_filter',
+  SAFETY: 'content_filter',
+  RECITATION: 'content_filter',
+  BLOCKLIST: 'content_filter',
+  PROHIBITED_CONTENT: 'content_filter',
+  SPII: 'content_filter',
+  stop: 'stop',
+  end_turn: 'stop',
+  stop_sequence: 'stop',
+  STOP: 'stop',
+};
+
 /**
  * Map a provider finish reason to the OpenAI vocabulary.
  *
@@ -99,32 +118,11 @@ export function parseDataUrl(url) {
  * @returns {string} OpenAI finish_reason
  */
 export function mapFinishReason(reason) {
-  switch (reason) {
-    case 'length':
-    case 'max_tokens':
-    case 'MAX_TOKENS':
-      return 'length';
-    case 'tool_calls':
-    case 'tool_use':
-    case 'function_call':
-      return 'tool_calls';
-    case 'content_filter':
-    case 'SAFETY':
-    case 'RECITATION':
-    case 'BLOCKLIST':
-    case 'PROHIBITED_CONTENT':
-    case 'SPII':
-      return 'content_filter';
-    case 'stop':
-    case 'end_turn':
-    case 'stop_sequence':
-    case 'STOP':
-    case undefined:
-    case null:
-      return 'stop';
-    default:
-      return 'stop';
-  }
+  return FINISH_REASON_MAP[reason] ?? 'stop';
+}
+
+function firstDefined(...values) {
+  return values.find((value) => value !== undefined && value !== null);
 }
 
 /**
@@ -138,24 +136,30 @@ export function normalizeUsage(usage) {
     return undefined;
   }
   const prompt = Number(
-    usage.prompt_tokens ??
-      usage.input_tokens ??
-      usage.promptTokenCount ??
-      usage.prompt_token_count ??
+    firstDefined(
+      usage.prompt_tokens,
+      usage.input_tokens,
+      usage.promptTokenCount,
+      usage.prompt_token_count,
       0
+    )
   );
   const completion = Number(
-    usage.completion_tokens ??
-      usage.output_tokens ??
-      usage.candidatesTokenCount ??
-      usage.candidates_token_count ??
+    firstDefined(
+      usage.completion_tokens,
+      usage.output_tokens,
+      usage.candidatesTokenCount,
+      usage.candidates_token_count,
       0
+    )
   );
   const total = Number(
-    usage.total_tokens ??
-      usage.totalTokenCount ??
-      usage.total_token_count ??
+    firstDefined(
+      usage.total_tokens,
+      usage.totalTokenCount,
+      usage.total_token_count,
       prompt + completion
+    )
   );
   return {
     prompt_tokens: Number.isFinite(prompt) ? prompt : 0,

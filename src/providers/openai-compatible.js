@@ -202,23 +202,31 @@ function normalizeToolCallDelta(toolCalls) {
     }));
 }
 
+function resolvePath(path, model) {
+  return typeof path === 'function' ? path(model) : path;
+}
+
+function streamDelta(delta) {
+  const chunk = {};
+  if (delta?.content !== undefined) {
+    chunk.contentDelta = contentToText(delta.content);
+  }
+  const reasoning = delta?.reasoning_content ?? delta?.reasoning;
+  if (typeof reasoning === 'string') {
+    chunk.reasoningDelta = reasoning;
+  }
+  const toolCalls = normalizeToolCallDelta(delta?.tool_calls);
+  if (toolCalls && toolCalls.length > 0) {
+    chunk.toolCallDeltas = toolCalls;
+  }
+  return chunk;
+}
+
 function toStreamChunk(payload) {
   const choice = Array.isArray(payload?.choices)
     ? payload.choices[0]
     : undefined;
-  const chunk = {};
-  if (choice?.delta?.content !== undefined) {
-    chunk.contentDelta = contentToText(choice.delta.content);
-  }
-  const reasoning =
-    choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
-  if (typeof reasoning === 'string') {
-    chunk.reasoningDelta = reasoning;
-  }
-  const toolCalls = normalizeToolCallDelta(choice?.delta?.tool_calls);
-  if (toolCalls && toolCalls.length > 0) {
-    chunk.toolCallDeltas = toolCalls;
-  }
+  const chunk = streamDelta(choice?.delta);
   if (choice?.finish_reason) {
     chunk.finishReason = mapFinishReason(choice.finish_reason);
   }
@@ -329,43 +337,45 @@ export function createOpenAiCompatibleProvider({
 
   const chatCompletion = async (request) => {
     const upstreamModel = resolveModel(modelMap, request.model);
-    const path =
-      typeof chatPath === 'function' ? chatPath(upstreamModel) : chatPath;
-    const { payload } = await client.requestJson(urlFor(path), {
-      method: 'POST',
-      headers: requestHeaders(),
-      body: JSON.stringify(
-        buildRequestBody({
-          request,
-          model: upstreamModel,
-          maxTokensField,
-          extraBody,
-          includeStream: false,
-        })
-      ),
-      signal: request.signal,
-    });
+    const { payload } = await client.requestJson(
+      urlFor(resolvePath(chatPath, upstreamModel)),
+      {
+        method: 'POST',
+        headers: requestHeaders(),
+        body: JSON.stringify(
+          buildRequestBody({
+            request,
+            model: upstreamModel,
+            maxTokensField,
+            extraBody,
+            includeStream: false,
+          })
+        ),
+        signal: request.signal,
+      }
+    );
     return toChatResult(payload);
   };
 
   const chatCompletionStream = async function* chatCompletionStream(request) {
     const upstreamModel = resolveModel(modelMap, request.model);
-    const path =
-      typeof chatPath === 'function' ? chatPath(upstreamModel) : chatPath;
-    const response = await client.requestStream(urlFor(path), {
-      method: 'POST',
-      headers: requestHeaders(true),
-      body: JSON.stringify(
-        buildRequestBody({
-          request,
-          model: upstreamModel,
-          maxTokensField,
-          extraBody,
-          includeStream: true,
-        })
-      ),
-      signal: request.signal,
-    });
+    const response = await client.requestStream(
+      urlFor(resolvePath(chatPath, upstreamModel)),
+      {
+        method: 'POST',
+        headers: requestHeaders(true),
+        body: JSON.stringify(
+          buildRequestBody({
+            request,
+            model: upstreamModel,
+            maxTokensField,
+            extraBody,
+            includeStream: true,
+          })
+        ),
+        signal: request.signal,
+      }
+    );
     for await (const event of parseSse(response)) {
       const chunk = toStreamChunk(parseSseJson(event.data));
       if (Object.keys(chunk).length > 0) {
@@ -379,22 +389,23 @@ export function createOpenAiCompatibleProvider({
     const body = {
       model: upstreamModel,
       input: request.input,
+      ...(request.encodingFormat === undefined
+        ? {}
+        : { encoding_format: request.encodingFormat }),
+      ...(request.dimensions === undefined
+        ? {}
+        : { dimensions: request.dimensions }),
+      ...(request.user === undefined ? {} : { user: request.user }),
     };
-    if (request.encodingFormat !== undefined) {
-      body.encoding_format = request.encodingFormat;
-    }
-    if (request.dimensions !== undefined) {
-      body.dimensions = request.dimensions;
-    }
-    if (request.user !== undefined) {
-      body.user = request.user;
-    }
-    const { payload } = await client.requestJson(urlFor(embeddingsPath), {
-      method: 'POST',
-      headers: requestHeaders(),
-      body: JSON.stringify(body),
-      signal: request.signal,
-    });
+    const { payload } = await client.requestJson(
+      urlFor(resolvePath(embeddingsPath, upstreamModel)),
+      {
+        method: 'POST',
+        headers: requestHeaders(),
+        body: JSON.stringify(body),
+        signal: request.signal,
+      }
+    );
     return {
       object: 'list',
       data: Array.isArray(payload?.data) ? payload.data : [],
@@ -403,17 +414,14 @@ export function createOpenAiCompatibleProvider({
     };
   };
 
-  const provider = {
+  const modelSource =
+    Array.isArray(models) && models.length > 0 ? { models } : { listModels };
+  return {
     name,
     chatCompletion,
     chatCompletionStream,
     embeddings,
     allowUnknownModels,
+    ...modelSource,
   };
-  if (Array.isArray(models) && models.length > 0) {
-    provider.models = models;
-  } else {
-    provider.listModels = listModels;
-  }
-  return provider;
 }

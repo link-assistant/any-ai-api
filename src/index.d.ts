@@ -2,10 +2,40 @@
  * any-ai-api type definitions.
  */
 
+/** Text or image content part in the OpenAI message shape. */
+export interface ChatContentPart {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string; detail?: 'auto' | 'low' | 'high' };
+}
+
+/** Message content: a plain string or an array of content parts. */
+export type ChatMessageContent = string | ChatContentPart[];
+
+/** A tool definition forwarded to providers that support tool calling. */
+export interface ChatTool {
+  type: 'function';
+  function: {
+    name: string;
+    description?: string;
+    parameters?: Record<string, unknown>;
+  };
+}
+
+/** A tool call returned by a provider. */
+export interface ToolCall {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+}
+
 /** A chat message in the OpenAI request shape. */
 export interface ChatMessage {
   role: 'system' | 'developer' | 'user' | 'assistant' | 'tool';
-  content: string;
+  content: ChatMessageContent;
+  name?: string;
+  tool_call_id?: string;
+  tool_calls?: ToolCall[];
 }
 
 /** Token usage report in the OpenAI shape. */
@@ -22,11 +52,36 @@ export interface ChatCompletionRequest {
   temperature?: number;
   topP?: number;
   maxTokens?: number;
+  stop?: string | string[];
+  n?: number;
+  seed?: number;
+  presencePenalty?: number;
+  frequencyPenalty?: number;
+  logprobs?: boolean;
+  topLogprobs?: number;
+  reasoningEffort?: string;
+  user?: string;
+  tools?: ChatTool[];
+  toolChoice?: 'auto' | 'none' | 'required' | Record<string, unknown>;
+  parallelToolCalls?: boolean;
+  responseFormat?: Record<string, unknown>;
+  signal?: AbortSignal;
 }
 
 /** Result a provider returns for a chat completion request. */
 export interface ChatCompletionResult {
   content: string;
+  finishReason?: string;
+  reasoning?: string;
+  toolCalls?: ToolCall[];
+  usage?: ChatCompletionUsage;
+}
+
+/** Incremental chat completion delta passed to stream consumers. */
+export interface ChatCompletionDelta {
+  content?: string;
+  reasoning?: string;
+  toolCalls?: ToolCall[];
   finishReason?: string;
   usage?: ChatCompletionUsage;
 }
@@ -39,31 +94,100 @@ export interface AiProvider {
   chatCompletion: (
     request: ChatCompletionRequest
   ) => Promise<ChatCompletionResult>;
-}
-
-/** Registry of AI providers addressable by name. */
-export interface ProviderRegistry {
-  register: (provider: AiProvider) => AiProvider;
-  get: (name: string) => AiProvider | null;
-  list: () => AiProvider[];
+  chatCompletionStream?: (
+    request: ChatCompletionRequest
+  ) => AsyncIterable<ChatCompletionDelta>;
+  embeddings?: (request: {
+    model: string;
+    input: string | string[];
+    signal?: AbortSignal;
+  }) => Promise<{
+    data: number[][];
+    model: string;
+    usage?: ChatCompletionUsage;
+  }>;
 }
 
 /** Options accepted by createProviderRegistry. */
 export interface ProviderRegistryOptions {
   providers?: AiProvider[];
+  aliases?: Record<string, string>;
+  defaultProvider?: string;
+  fallbacks?: Record<string, string[]>;
+  modelsCacheTtlMs?: number;
+}
+
+/** Registry of AI providers addressable by name and model. */
+export interface ProviderRegistry {
+  register: (provider: AiProvider) => AiProvider;
+  get: (name: string) => AiProvider | null;
+  list: () => AiProvider[];
+  aliases: Record<string, string>;
+  defaultProvider?: string;
+  fallbacks: Record<string, string[]>;
+  modelsCacheTtlMs: number;
+  modelsFor: (
+    provider: AiProvider,
+    options?: { refresh?: boolean }
+  ) => Promise<string[]>;
+  safeModelsFor: (
+    provider: AiProvider,
+    options?: { refresh?: boolean }
+  ) => Promise<string[]>;
+  clearModelCache: (name?: string) => void;
+}
+
+/** Route resolved for a model id: the serving provider plus fallbacks. */
+export interface ModelRoute {
+  provider: AiProvider;
+  model: string;
+  fallbacks: AiProvider[];
 }
 
 /**
- * Creates a registry of AI providers. Registering a provider whose name is
- * already present replaces the previous entry.
+ * Creates a registry of AI providers with alias, wildcard, fallback, and
+ * model-cache routing. Registering a provider whose name is already present
+ * replaces the previous entry.
  */
 export declare function createProviderRegistry(
-  providers?: AiProvider[]
+  providers?: AiProvider[],
+  options?: ProviderRegistryOptions
 ): ProviderRegistry;
+
+/** Lists every model served by a registry, deduplicated. */
+export declare function listModels(
+  registry: ProviderRegistry
+): Promise<string[]>;
+
+/** Lists the models a provider serves (static list or discovery). */
+export declare function listProviderModels(
+  provider: AiProvider
+): Promise<string[]>;
+
+/** Resolves a model id (with `provider/model` prefixes and aliases) to a route. */
+export declare function resolveModelRoute(
+  registry: ProviderRegistry,
+  modelId: string,
+  options?: { aliases?: Record<string, string> }
+): Promise<ModelRoute | null>;
+
+/** Resolves the provider that serves a model id, or null. */
+export declare function resolveModelProvider(
+  registry: ProviderRegistry,
+  modelId: string
+): Promise<AiProvider | null>;
+
+/** Resolves the serving provider plus its fallback chain for a model id. */
+export declare function resolveModelCandidates(
+  registry: ProviderRegistry,
+  modelId: string,
+  options?: { fallbacks?: Record<string, string[]> }
+): Promise<AiProvider[]>;
 
 /** Options accepted by createEchoProvider. */
 export interface EchoProviderOptions {
   models?: string[];
+  name?: string;
 }
 
 /** Creates the deterministic echo provider (replies with the last message). */
@@ -71,12 +195,32 @@ export declare function createEchoProvider(
   options?: EchoProviderOptions
 ): AiProvider;
 
+/** Auth style for OpenAI-compatible endpoints. */
+export type OpenAiAuthStyle = 'bearer' | 'api-key' | 'none';
+
 /** Options accepted by createOpenAiCompatibleProvider. */
 export interface OpenAiCompatibleProviderOptions {
+  /** Unique provider name; defaults to 'openai-compatible'. */
+  name?: string;
   baseUrl: string;
   apiKey?: string;
+  auth?: OpenAiAuthStyle;
+  apiKeyHeader?: string;
+  apiKeyPrefix?: string;
+  organization?: string;
+  project?: string;
   headers?: Record<string, string>;
+  query?: Record<string, string>;
   models?: string[];
+  modelMap?: (model: string) => string;
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens';
+  extraBody?: Record<string, unknown>;
+  chatPath?: (model: string) => string;
+  modelsPath?: string | null;
+  embeddingsPath?: (model: string) => string;
+  timeoutMs?: number;
+  retries?: number;
+  allowUnknownModels?: boolean;
   fetch?: typeof fetch;
 }
 
@@ -84,6 +228,125 @@ export interface OpenAiCompatibleProviderOptions {
 export declare function createOpenAiCompatibleProvider(
   options: OpenAiCompatibleProviderOptions
 ): AiProvider;
+
+/** Options accepted by createAnthropicProvider. */
+export interface AnthropicProviderOptions {
+  apiKey?: string;
+  name?: string;
+  baseUrl?: string;
+  apiVersion?: string;
+  models?: string[];
+  maxTokens?: number;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  allowUnknownModels?: boolean;
+  fetch?: typeof fetch;
+}
+
+/** Creates a provider for the Anthropic Messages API. */
+export declare function createAnthropicProvider(
+  options?: AnthropicProviderOptions
+): AiProvider;
+
+/** Options accepted by createGoogleProvider. */
+export interface GoogleProviderOptions {
+  apiKey?: string;
+  name?: string;
+  baseUrl?: string;
+  models?: string[];
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  allowUnknownModels?: boolean;
+  fetch?: typeof fetch;
+}
+
+/** Creates a provider for the Google Gemini API. */
+export declare function createGoogleProvider(
+  options?: GoogleProviderOptions
+): AiProvider;
+
+/** Options accepted by createAzureOpenAiProvider. */
+export interface AzureOpenAiProviderOptions {
+  apiKey?: string;
+  name?: string;
+  endpoint?: string;
+  resourceName?: string;
+  apiVersion?: string;
+  deployments?: Record<string, string> | string[];
+  models?: string[];
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  fetch?: typeof fetch;
+}
+
+/** Creates a provider for Azure OpenAI deployment routes. */
+export declare function createAzureOpenAiProvider(
+  options: AzureOpenAiProviderOptions
+): AiProvider;
+
+/** One entry of the built-in provider catalog. */
+export interface ProviderCatalogEntry {
+  id: string;
+  label: string;
+  kind: 'openai' | 'anthropic' | 'google' | 'azure';
+  env: string[];
+  requires: string[];
+  baseUrl: string;
+  docs: string;
+  freeTier?: string;
+  local: boolean;
+}
+
+/** Options accepted by createProviderFromCatalog. */
+export interface CatalogProviderOptions {
+  env?: Record<string, string>;
+  apiKey?: string;
+  baseUrl?: string;
+  models?: string[];
+  deployments?: Record<string, string> | string[];
+  endpoint?: string;
+  resourceName?: string;
+  apiVersion?: string;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  retries?: number;
+  fetch?: typeof fetch;
+}
+
+/** Options accepted by createProvidersFromEnv. */
+export interface ProvidersFromEnvOptions {
+  fetch?: typeof fetch;
+  includeLocal?: boolean;
+  only?: string[];
+  timeoutMs?: number;
+  retries?: number;
+}
+
+/** The built-in provider catalog. */
+export declare const PROVIDER_CATALOG: ProviderCatalogEntry[];
+
+/** Creates the catalog provider with the given id. */
+export declare function createProviderFromCatalog(
+  id: string,
+  options?: CatalogProviderOptions
+): AiProvider;
+
+/** Creates providers for every credential present in the environment. */
+export declare function createProvidersFromEnv(
+  env?: Record<string, string>,
+  options?: ProvidersFromEnvOptions
+): AiProvider[];
+
+/** Lists catalog metadata for docs, CLIs, and UIs. */
+export declare function listProviderCatalog(): ProviderCatalogEntry[];
+
+/** Looks up one catalog entry by id. */
+export declare function findProviderCatalogEntry(
+  id: string
+): ProviderCatalogEntry | undefined;
 
 /** Result an `ask` function resolves to for a web-access provider. */
 export interface WebAccessAskResult {
@@ -174,6 +437,52 @@ export declare class ChatRequestError extends Error {
   status: number;
   constructor(message: string, status?: number);
 }
+
+/** Error carrying provider context, redacted messages, and retry guidance. */
+export declare class ProviderError extends Error {
+  status?: number;
+  type: string;
+  code: string;
+  retryable: boolean;
+  retryAfterMs?: number;
+  provider?: string;
+  body?: string;
+  constructor(
+    message: string,
+    options?: {
+      status?: number;
+      type?: string;
+      code?: string;
+      retryable?: boolean;
+      retryAfterMs?: number;
+      provider?: string;
+      body?: string;
+      cause?: Error;
+    }
+  );
+}
+
+/** Options accepted by formatLinksNotation. */
+export interface FormatLinksNotationOptions {
+  /** Identifier of the root link; defaults to 'root'. */
+  id?: string;
+}
+
+/**
+ * Parses an indented Links Notation document into plain JavaScript values.
+ * Links Notation is the portable text format of the associative technology
+ * stack (https://github.com/link-assistant/formal-ai).
+ */
+export declare function parseLinksNotation(
+  text: string,
+  path?: string
+): unknown;
+
+/** Formats a JavaScript value as an indented Links Notation document. */
+export declare function formatLinksNotation(
+  value: object,
+  options?: FormatLinksNotationOptions
+): string;
 
 /**
  * Adds two numbers
