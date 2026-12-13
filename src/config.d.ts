@@ -1,5 +1,5 @@
 /**
- * Type definitions for the `@link-foundation/example-package-name/config`
+ * Type definitions for the `@link-assistant/any-ai-api/config`
  * entry point: environment and configuration-file bootstrap.
  */
 

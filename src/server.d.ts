@@ -1,5 +1,5 @@
 /**
- * Type definitions for the `@link-foundation/example-package-name/server`
+ * Type definitions for the `@link-assistant/any-ai-api/server`
  * entry point: the OpenAI-compatible HTTP API server.
  */
 

@@ -1,5 +1,5 @@
 ---
-'@link-foundation/example-package-name': minor
+'@link-assistant/any-ai-api': minor
 ---
 
 Expand the any-ai-api gateway from a single-upstream proxy into a multi-provider OpenAI-compatible gateway: native Anthropic Messages, Google Gemini, and Azure OpenAI providers; a ~35-entry provider catalog with environment-key discovery and local-provider opt-in; registry routing with aliases, `provider/model` prefixes, wildcards, TTL-cached model discovery, and fallback chains; streaming chat completions and responses (SSE with per-provider translation); tool calling, multimodal content, structured output, and sampling parameters; an embeddings endpoint, model retrieve, and health route; upstream timeouts, retries with backoff and `Retry-After`; optional bearer auth, CORS, rate limiting, request IDs, structured logs, and configurable body limits; an `any-ai-api` CLI with graceful shutdown; JSON and Links Notation (`.lino`) configuration files via a dependency-free reader/writer; complete TypeScript definitions, a provider reference (`docs/providers.md`), and an `.env.example`.
