@@ -1,5 +1,5 @@
 ---
-'@link-foundation/example-package-name': patch
+'@link-assistant/any-ai-api': patch
 ---
 
 Make release, preview, security and workflow checks report failures accurately;

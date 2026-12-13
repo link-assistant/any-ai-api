@@ -8,7 +8,7 @@ built on a comprehensive template for AI-driven JavaScript/TypeScript
 development with full CI/CD pipeline support.
 
 This repository publishes the real test package
-`@link-foundation/example-package-name` so the template release pipeline is
+`@link-assistant/any-ai-api` so the template release pipeline is
 validated end to end with npm trusted publishing.
 
 ## Features
@@ -40,8 +40,8 @@ validated end to end with npm trusted publishing.
 import {
   createEchoProvider,
   createProviderRegistry,
-} from '@link-foundation/example-package-name';
-import { startServer } from '@link-foundation/example-package-name/server';
+} from '@link-assistant/any-ai-api';
+import { startServer } from '@link-assistant/any-ai-api/server';
 
 const registry = createProviderRegistry([createEchoProvider()]);
 const server = await startServer({ registry, port: 3000 });
@@ -66,8 +66,8 @@ the `openai-compatible` provider pointed at an official API endpoint:
 import {
   createOpenAiCompatibleProvider,
   createProviderRegistry,
-} from '@link-foundation/example-package-name';
-import { startServer } from '@link-foundation/example-package-name/server';
+} from '@link-assistant/any-ai-api';
+import { startServer } from '@link-assistant/any-ai-api/server';
 
 const registry = createProviderRegistry([
   createOpenAiCompatibleProvider({
@@ -114,7 +114,7 @@ npm run example:web:build
 npm run example:desktop:package
 
 # Try the CLI locally
-node bin/example-package-name.js add 2 3
+node bin/any-ai-api.js --help
 ```
 
 ## OpenAI-Compatible API
@@ -222,8 +222,8 @@ import {
   createProviderRegistry,
   createWebAccessProvider,
   launchWebAccessSession,
-} from '@link-foundation/example-package-name';
-import { startServer } from '@link-foundation/example-package-name/server';
+} from '@link-assistant/any-ai-api';
+import { startServer } from '@link-assistant/any-ai-api/server';
 
 const session = await launchWebAccessSession({
   site: {
@@ -314,7 +314,7 @@ import {
   createGatewayBotComplete,
   createProviderRegistry,
   createTelegramBot,
-} from '@link-foundation/example-package-name';
+} from '@link-assistant/any-ai-api';
 
 const registry = createProviderRegistry([/* your providers */]);
 const bot = createTelegramBot({
@@ -362,7 +362,7 @@ import {
   createProviderRegistry,
   createWebAccessProvider,
   launchAgentCommanderSession,
-} from '@link-foundation/example-package-name';
+} from '@link-assistant/any-ai-api';
 
 const session = await launchAgentCommanderSession({
   tool: 'claude',
@@ -859,13 +859,12 @@ and returns `handleUpdate(update, { headers })` plus `setWebhook` /
 
 ### Updating Package Name
 
-After creating a repository from this template, update the package name in:
-
-1. `package.json`: replace `"@link-foundation/example-package-name"` with your package name
-2. `.changeset/config.json`: Package references
-
-Release scripts derive the package name from `package.json` at runtime, so no
-script-level package-name constants need to be edited during template adoption.
+This repository publishes `@link-assistant/any-ai-api`. When adopting the
+template for another package, replace the name in `package.json` and the
+matching `package-lock.json` entries, and in the frontmatter of any pending
+files under `.changeset/`. Release scripts derive the package name from
+`package.json` at runtime, so no script-level package-name constants need to
+be edited during template adoption.
 
 ### Protected-Branch Release Pull Requests
 

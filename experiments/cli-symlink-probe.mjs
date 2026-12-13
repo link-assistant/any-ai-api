@@ -7,17 +7,11 @@ import { spawnSync } from 'node:child_process';
 
 const fixture = mkdtempSync(join(tmpdir(), 'cli-symlink-probe-'));
 try {
-  const link = join(fixture, 'example-package-name');
-  symlinkSync(resolve('bin/example-package-name.js'), link);
+  const link = join(fixture, 'any-ai-api');
+  symlinkSync(resolve('bin/any-ai-api.js'), link);
   const result = spawnSync(
     process.execPath,
-    [
-      ...(globalThis.Deno ? ['run', '-A', '--ext=js'] : []),
-      link,
-      'multiply',
-      '6',
-      '7',
-    ],
+    [...(globalThis.Deno ? ['run', '-A', '--ext=js'] : []), link, '--version'],
     { encoding: 'utf8', timeout: 15000 }
   );
   console.log({

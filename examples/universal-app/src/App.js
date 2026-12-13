@@ -3,7 +3,7 @@ import { add, multiply } from '../../../src/index.js';
 
 const repositoryUrl =
   import.meta.env.VITE_REPOSITORY_URL ??
-  'https://github.com/link-foundation/js-ai-driven-development-pipeline-template';
+  'https://github.com/link-assistant/any-ai-api';
 
 const desktopTargets = [
   {

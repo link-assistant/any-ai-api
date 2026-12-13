@@ -427,15 +427,23 @@ function isCliEntryPoint() {
 }
 
 if (isCliEntryPoint()) {
-  runCli(process.argv.slice(2)).then(
-    (code) => {
-      if (code !== undefined) {
-        process.exitCode = code;
+  // runCli answers synchronous commands (--help, --version,
+  // --list-providers) with a plain exit code and async commands
+  // (serve, telegram) with a promise; the entry point must accept both.
+  const result = runCli(process.argv.slice(2));
+  if (result instanceof Promise) {
+    result.then(
+      (code) => {
+        if (code !== undefined) {
+          process.exitCode = code;
+        }
+      },
+      (error) => {
+        console.error(error.message);
+        process.exitCode = 1;
       }
-    },
-    (error) => {
-      console.error(error.message);
-      process.exitCode = 1;
-    }
-  );
+    );
+  } else if (result !== undefined) {
+    process.exitCode = result;
+  }
 }
