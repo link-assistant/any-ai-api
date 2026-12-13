@@ -22,5 +22,8 @@ https://www\.npmjs\.com
 # Medium.com returns 403 to link checkers (bot protection)
 https://medium\.com
 
+# scaleway.com returns 403 to link checkers (bot protection challenge)
+https://www\.scaleway\.com
+
 # Web Archive returns 502 to link checkers (bot protection)
 https://web\.archive\.org

@@ -275,7 +275,7 @@ export const PROVIDER_CATALOG = [
     kind: 'openai',
     env: ['QIANFAN_API_KEY', 'BAIDU_API_KEY'],
     baseUrl: 'https://qianfan.baidubce.com/v2',
-    docs: 'https://cloud.baidu.com/doc/WENXINWORKSHOP',
+    docs: 'https://cloud.baidu.com/doc/qianfan/index.html',
     freeTier: true,
   },
   {
