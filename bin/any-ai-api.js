@@ -18,7 +18,12 @@ import {
   serverOptionsFromEnv,
 } from '../src/config.js';
 import { listProviderCatalog } from '../src/providers/catalog.js';
+import { listModels } from '../src/providers/registry.js';
 import { startServer } from '../src/server.js';
+import {
+  createGatewayBotComplete,
+  createTelegramBot,
+} from '../src/telegram.js';
 
 function usage() {
   return [
@@ -26,12 +31,16 @@ function usage() {
     '',
     'Commands:',
     '  serve               Start the OpenAI-compatible API (default)',
+    '  telegram            Run a Telegram bot front end (long polling)',
     '  --list-providers    List built-in provider presets and exit',
     '',
     'Options:',
     '  --config <path>     JSON or Links Notation (.lino) config file',
     '  --port <number>     Port to bind (default: PORT or 3000)',
     '  --host <address>    Host to bind (default: HOST or 127.0.0.1)',
+    '  --model <id>        Model the Telegram bot serves (default: first registered model)',
+    '  --token <bot token> Telegram bot token (default: TELEGRAM_BOT_TOKEN)',
+    '  --system-prompt <p> System prompt prepended to every Telegram turn',
     '  --echo              Include the offline echo provider',
     '  --include-local     Include Ollama, LM Studio, llama.cpp, and vLLM',
     '  --api-key <key>     Require this client key (repeatable)',
@@ -44,6 +53,7 @@ function usage() {
     '  Set provider keys such as OPENAI_API_KEY, ANTHROPIC_API_KEY, or',
     '  GOOGLE_API_KEY to enable providers automatically. ANY_AI_API_KEYS',
     '  protects the server; ANY_AI_API_CORS_ORIGINS enables CORS.',
+    '  TELEGRAM_BOT_TOKEN enables the telegram command.',
   ].join('\n');
 }
 
@@ -116,6 +126,9 @@ function parseArgs(argv) {
     configPath: undefined,
     port: undefined,
     host: undefined,
+    model: undefined,
+    telegramToken: undefined,
+    systemPrompt: undefined,
     echo: false,
     includeLocal: false,
     apiKeys: [],
@@ -127,6 +140,9 @@ function parseArgs(argv) {
   };
   const setters = {
     serve: () => {},
+    telegram: () => {
+      options.command = 'telegram';
+    },
     '--help': () => {
       options.help = true;
     },
@@ -157,6 +173,15 @@ function parseArgs(argv) {
     '--host': (value) => {
       options.host = value;
     },
+    '--model': (value) => {
+      options.model = value;
+    },
+    '--token': (value) => {
+      options.telegramToken = value;
+    },
+    '--system-prompt': (value) => {
+      options.systemPrompt = value;
+    },
     '--api-key': (value) => {
       options.apiKeys.push(value);
     },
@@ -174,6 +199,9 @@ function parseArgs(argv) {
     '--config',
     '--port',
     '--host',
+    '--model',
+    '--token',
+    '--system-prompt',
     '--api-key',
     '--cors',
     '--rate-limit',
@@ -226,7 +254,15 @@ function createLogger({ stdout, stderr }) {
   };
 }
 
-async function serve(options, { env, stderr, logger }) {
+function parseConfigTelegram(config) {
+  return config &&
+    typeof config.telegram === 'object' &&
+    config.telegram !== null
+    ? config.telegram
+    : {};
+}
+
+async function loadRegistry(options, { env }) {
   const config = options.configPath
     ? await loadConfigFile(options.configPath)
     : {};
@@ -240,10 +276,16 @@ async function serve(options, { env, stderr, logger }) {
     env,
     includeLocal: options.includeLocal,
   });
+  return { config, registry };
+}
+
+const NO_PROVIDERS_MESSAGE =
+  'No providers configured. Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, or another provider key, pass --config, or start with --echo for an offline server.';
+
+async function serve(options, { env, stderr, logger }) {
+  const { config, registry } = await loadRegistry(options, { env });
   if (registry.list().length === 0) {
-    stderr(
-      'No providers configured. Set OPENAI_API_KEY, ANTHROPIC_API_KEY, GOOGLE_API_KEY, or another provider key, pass --config, or start with --echo for an offline server.'
-    );
+    stderr(NO_PROVIDERS_MESSAGE);
     return 1;
   }
   const listen = listenOptionsFromEnv(env);
@@ -281,6 +323,54 @@ async function serve(options, { env, stderr, logger }) {
   return undefined;
 }
 
+async function telegramCommand(options, { env, stderr, logger }) {
+  const { config, registry } = await loadRegistry(options, { env });
+  const telegramConfig = parseConfigTelegram(config);
+  const token =
+    options.telegramToken ?? telegramConfig.token ?? env.TELEGRAM_BOT_TOKEN;
+  if (typeof token !== 'string' || token === '') {
+    stderr(
+      'The Telegram bot needs a bot token: pass --token, set telegram.token in the config file, or set TELEGRAM_BOT_TOKEN.'
+    );
+    return 1;
+  }
+  if (registry.list().length === 0) {
+    stderr(NO_PROVIDERS_MESSAGE);
+    return 1;
+  }
+  let model = options.model ?? telegramConfig.model;
+  if (typeof model !== 'string' || model === '') {
+    const models = await listModels(registry);
+    if (models.length === 0) {
+      stderr(
+        'No models are registered; the Telegram bot has nothing to serve.'
+      );
+      return 1;
+    }
+    model = models[0].id;
+  }
+  const fallbacks = Array.isArray(telegramConfig.fallbacks)
+    ? telegramConfig.fallbacks.filter((entry) => typeof entry === 'string')
+    : undefined;
+  const complete = createGatewayBotComplete({
+    registry,
+    model,
+    fallbacks,
+    systemPrompt: options.systemPrompt ?? telegramConfig.systemPrompt,
+  });
+  const bot = createTelegramBot({ token, complete });
+  logger.info({ event: 'telegram-polling', model });
+  process.once('SIGINT', () => {
+    bot.stop();
+  });
+  process.once('SIGTERM', () => {
+    bot.stop();
+  });
+  await bot.start();
+  logger.info({ event: 'telegram-stopped' });
+  return undefined;
+}
+
 /**
  * Run the CLI.
  *
@@ -315,12 +405,11 @@ export function runCli(
     stdout(listProvidersText());
     return 0;
   }
-  return serve(options, {
-    env,
-    stdout,
-    stderr,
-    logger: createLogger({ stdout, stderr }),
-  });
+  const io = { env, stdout, stderr, logger: createLogger({ stdout, stderr }) };
+  if (options.command === 'telegram') {
+    return telegramCommand(options, io);
+  }
+  return serve(options, io);
 }
 
 function isCliEntryPoint() {

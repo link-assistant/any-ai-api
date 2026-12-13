@@ -65,4 +65,17 @@ export {
   createBrowserCommanderAsker,
   launchWebAccessSession,
 } from './providers/browser-commander-session.js';
+export {
+  createAgentCommanderAsker,
+  launchAgentCommanderSession,
+} from './providers/agent-commander-session.js';
+export {
+  TelegramApiError,
+  createGatewayBotComplete,
+  createTelegramBot,
+  createTelegramClient,
+  createTelegramWebhookHandler,
+  extractUpdateText,
+  splitTelegramText,
+} from './telegram.js';
 export { formatLinksNotation, parseLinksNotation } from './links-notation.js';
