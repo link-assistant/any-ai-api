@@ -713,11 +713,11 @@ Add regex patterns to `.lycheeignore` to exclude URLs from checks (e.g., local d
 
 `createWebAccessProvider` accepts:
 
-| Option   | Description                                                    |
-| -------- | -------------------------------------------------------------- | ----------------------------------------------- |
-| `name`   | Provider name clients address by model (required)              |
-| `models` | Static model list (required unless the site exposes discovery) |
-| `ask`    | `(prompt) => Promise<string                                    | { content, finishReason?, usage? }>` (required) |
+| Option   | Description                                                                    |
+| -------- | ------------------------------------------------------------------------------ |
+| `name`   | Provider name clients address by model (required)                              |
+| `models` | Static model list (required unless the site exposes discovery)                 |
+| `ask`    | `(prompt) => Promise<string \| { content, finishReason?, usage? }>` (required) |
 
 `launchWebAccessSession` accepts:
 
