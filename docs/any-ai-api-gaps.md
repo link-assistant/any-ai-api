@@ -319,8 +319,10 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
 - [x] Catalog/config: env discovery, local opt-in, JSON config validation.
 - [x] Links Notation: reader, writer, round-trip, `.lino` config loading.
 - [x] CLI: help, provider list, missing configuration.
-- [ ] `npm test`, `npm run lint`, `npm run format:check`,
-      `npm run check:duplication`, and `bun test` all green (final gate).
+- [x] `npm test`, `npm run lint`, `npm run format:check`,
+      `npm run check:duplication`, and `bun test` all green (final gate);
+      the full CI pipeline (test matrix, CodeQL, links, changeset) is green
+      on the PR branch.
 
 ## 7. How to continue
 
