@@ -21,6 +21,8 @@ validated end to end with npm trusted publishing.
 - **Operations**: optional bearer auth, CORS allowlist, rate limiting, request IDs, structured logs, health endpoint, configurable body limits
 - **CLI**: `any-ai-api serve` starts the gateway from environment variables or a JSON / Links Notation (`.lino`) config file; `any-ai-api --list-providers` prints the catalog
 - **Web access**: a `web-access` provider that drives a provider's website through a real browser (opt-in, with terms-of-service warnings)
+- **Telegram bot front end**: a dependency-free Telegram Bot API client with long-polling and webhook modes, so a Telegram chat becomes a chat front for any registered provider
+- **CLI coding agents**: serve Claude Code, Codex, OpenCode, Qwen Code, Gemini CLI, or `agent` as OpenAI-compatible models through agent-commander (optional dependency, lazily imported)
 - **Multi-runtime support**: Works with Bun, Node.js, and Deno
 - **Universal testing**: Uses [test-anywhere](https://github.com/link-foundation/test-anywhere) for cross-runtime tests
 - **Automated releases**: Changesets-based versioning with GitHub Actions
@@ -182,7 +184,7 @@ an abort `signal`. The package ships these factories:
   provider presets selected by id or discovered from environment keys. See
   [docs/providers.md](docs/providers.md) for the full matrix.
 - **`web-access`** (`createWebAccessProvider`): serves models through an
-  injected `ask(prompt)` function, so any website-driven answer source can be
+  injected `ask(prompt)` function, so any prompt-driven answer source can be
   plugged in. Pair it with `launchWebAccessSession` to drive a real browser
   (see below).
 
@@ -299,6 +301,96 @@ than an AI-mode question, and AI Mode itself requires signing in. Complete
 a login in the headed window first, then inspect the AI Mode composer and
 answer selectors.
 
+### Telegram bot front end
+
+`createTelegramBot` turns a Telegram chat into a front end for the gateway:
+messages arrive over long polling, `complete` answers them through whatever
+providers you registered, and replies go back through the Bot API. The Bot
+API is plain HTTPS JSON, so the client uses `fetch` and the package gains no
+dependency:
+
+```js
+import {
+  createGatewayBotComplete,
+  createProviderRegistry,
+  createTelegramBot,
+} from '@link-foundation/example-package-name';
+
+const registry = createProviderRegistry([/* your providers */]);
+const bot = createTelegramBot({
+  token: process.env.TELEGRAM_BOT_TOKEN,
+  complete: createGatewayBotComplete({ registry, model: 'gpt-5.2' }),
+});
+await bot.start(); // long polling until bot.stop()
+```
+
+The CLI runs the same bot with long polling and the registry built from your
+environment or config file:
+
+```bash
+TELEGRAM_BOT_TOKEN=... npx any-ai-api telegram --model gpt-5.2
+```
+
+For hosted deployments, `createTelegramWebhookHandler` processes updates that
+Telegram pushes to an HTTPS endpoint and verifies the
+`X-Telegram-Bot-Api-Secret-Token` header:
+
+```js
+const handler = createTelegramWebhookHandler({
+  token: process.env.TELEGRAM_BOT_TOKEN,
+  secretToken: process.env.TELEGRAM_WEBHOOK_SECRET,
+  complete: createGatewayBotComplete({ registry, model: 'gpt-5.2' }),
+});
+// mount handler.handleUpdate(update, { headers }) on any HTTP server,
+// then register the endpoint with handler.setWebhook({ url, secretToken })
+```
+
+Long replies are split into consecutive messages (Telegram caps a message at
+4096 characters), a typing action is sent before each answer, and failures are
+reported back to the chat unless you pass `onError`. Privacy note: messages
+travel through Telegram's servers and then to whichever provider answers the
+completion, so keep secrets out of bot chats.
+
+### CLI coding agents via agent-commander
+
+`launchAgentCommanderSession` serves a CLI coding agent — Claude Code, Codex,
+OpenCode, Qwen Code, Gemini CLI, or `agent` — as an OpenAI-compatible model
+through [agent-commander](https://www.npmjs.com/package/agent-commander):
+
+```js
+import {
+  createProviderRegistry,
+  createWebAccessProvider,
+  launchAgentCommanderSession,
+} from '@link-foundation/example-package-name';
+
+const session = await launchAgentCommanderSession({
+  tool: 'claude',
+  workingDirectory: '/tmp/project',
+  model: 'sonnet',
+  readOnly: true,
+});
+
+const registry = createProviderRegistry([
+  createWebAccessProvider({
+    name: 'claude-code',
+    models: ['claude-code'],
+    ask: session.ask,
+  }),
+]);
+```
+
+The `web-access` provider factory is ask-generic — it composes the request
+messages into one prompt and hands it to `ask` — so any prompt-in/text-out
+source works. Each prompt is one detached agent run collected with `stop`, and
+the agent's plain-text output becomes the completion.
+
+agent-commander is an optional dependency imported lazily, and it requires
+Node 22 or later while this package supports Node 20, so the integration is
+strictly opt-in and the core stays runnable on older runtimes.
+`createAgentCommanderAsker` takes an injected agent factory, so the flow is
+testable without the package or any CLI installed.
+
 ### Router integration
 
 The `openai-compatible` provider needs no special code for the
@@ -323,6 +415,7 @@ front with the same provider.
 npx any-ai-api serve                 # start from environment variables
 npx any-ai-api serve --echo          # offline server with the echo provider
 npx any-ai-api serve --config gateway.lino
+TELEGRAM_BOT_TOKEN=... npx any-ai-api telegram --model gpt-5.2  # Telegram bot front end
 npx any-ai-api --list-providers      # print the provider catalog and exit
 npx any-ai-api --help
 ```
@@ -330,7 +423,9 @@ npx any-ai-api --help
 `serve` binds `PORT`/`HOST` (default `127.0.0.1:3000`) and accepts `--api-key`
 (repeatable), `--cors`, `--rate-limit <max>/<windowMs>`, `--include-local`,
 and `--echo`. It shuts down gracefully on SIGINT/SIGTERM and logs structured
-JSON events.
+JSON events. `telegram` accepts `--model` (default: the first registered
+model), `--token` (default: `TELEGRAM_BOT_TOKEN` or `telegram.token` in the
+config file), and `--system-prompt`, and stops on SIGINT/SIGTERM.
 
 ### Environment bootstrap
 
@@ -426,14 +521,6 @@ default suite and CI stay green without a browser.
 
 Deferred from the initial version of the product issue:
 
-- Telegram bot front ends as a first-class provider. Telegram can be reached
-  today through the web-access provider (drive Telegram Web in a logged-in
-  browser session), but a dedicated bot provider needs a Telegram dependency
-  and long-poll/webhook handling, which the dependency-free core does not take.
-- Integration with the [agent-commander](https://github.com/link-assistant/agent-commander)
-  ecosystem: it targets runtimes with newer engine requirements than this
-  package supports and would add a runtime dependency; revisit when the
-  dependency budget allows.
 - Adoption of the remaining formal-ai associative technology stack runtime
   components (link stores, `lino-arguments`, `lino-i18n`) targets Formal AI's
   knowledge-store product, while this package is a stateless gateway with no
@@ -459,11 +546,12 @@ Deferred from the initial version of the product issue:
 │   ├── config.js         # Environment and config-file bootstrap
 │   ├── config.d.ts       # Config entry TypeScript definitions
 │   ├── links-notation.js # Links Notation (.lino) reader and writer
+│   ├── telegram.js       # Telegram bot front end (Bot API over fetch)
 │   ├── chat-completion.js # Chat completions validation and shaping
 │   ├── responses.js      # Responses API validation and shaping
 │   ├── embeddings.js     # Embeddings validation and shaping
 │   ├── streaming.js      # SSE parsing and writing
-│   └── providers/        # Registry, catalog, native providers, echo, web-access
+│   └── providers/        # Registry, catalog, native providers, echo, web-access, agent-commander
 ├── tests/                # Test files
 ├── .eslintrc.js          # ESLint configuration
 ├── .prettierrc           # Prettier configuration
@@ -730,6 +818,44 @@ Add regex patterns to `.lycheeignore` to exclude URLs from checks (e.g., local d
 | `userDataDir`  | browser-commander default  | Persistent profile so a login survives restarts                                              |
 | `restrictions` | `['basic-password-store']` | browser-commander launch restrictions; `[]` opts out of the KWallet bypass                   |
 | `verbose`      | `false`                    | browser-commander verbose logging                                                            |
+
+`createTelegramBot` accepts:
+
+| Option           | Default            | Description                                                               |
+| ---------------- | ------------------ | ------------------------------------------------------------------------- |
+| `token`          | required           | Bot token from @BotFather (also passed to the default client)             |
+| `complete`       | required           | `(text, update) => Promise<string \| { content }>` answering each message |
+| `client`         | built from `token` | Prebuilt client from `createTelegramClient`; inject `fetch` for tests     |
+| `pollTimeout`    | `30`               | Long-poll timeout in seconds                                              |
+| `allowedUpdates` | `['message']`      | Update kinds to receive                                                   |
+| `backoffMs`      | `1000`             | Initial retry delay after poll errors, doubled up to 30s                  |
+| `onError`        | reply in chat      | `(error, update)` hook; the default sends the failure back to the chat    |
+
+`createGatewayBotComplete` accepts:
+
+| Option         | Description                                            |
+| -------------- | ------------------------------------------------------ |
+| `registry`     | Provider registry (required)                           |
+| `model`        | Model identifier the bot serves (required)             |
+| `fallbacks`    | Fallback model identifiers, or a model-keyed chain map |
+| `systemPrompt` | System message prepended to every chat turn            |
+
+`createTelegramWebhookHandler` accepts `token`, `complete`, `secretToken`
+(expected `X-Telegram-Bot-Api-Secret-Token` header), `client`, and `onError`,
+and returns `handleUpdate(update, { headers })` plus `setWebhook` /
+`deleteWebhook`.
+
+`launchAgentCommanderSession` accepts:
+
+| Option             | Description                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `tool`             | Agent tool: `claude`, `codex`, `opencode`, `qwen`, `gemini`, or `agent` (required) |
+| `workingDirectory` | Project directory the agent runs in                                                |
+| `model`            | Model alias or exact id; omit to let the CLI choose                                |
+| `readOnly`         | Enforce the tool's read-only planning mode                                         |
+| `isolation`        | `none`, `screen`, or `docker`                                                      |
+| `timeoutMs`        | Overall deadline for one run                                                       |
+| `closeTimeoutMs`   | Grace period when stopping a run that stays alive                                  |
 
 ### Updating Package Name
 

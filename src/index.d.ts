@@ -432,6 +432,186 @@ export declare function launchWebAccessSession(
   options?: LaunchWebAccessSessionOptions
 ): Promise<WebAccessSession>;
 
+/** Session returned by the agent-commander asker: one `ask` function. */
+export interface AgentCommanderSession {
+  ask: (prompt: string) => Promise<string>;
+}
+
+/** Options accepted by createAgentCommanderAsker. */
+export interface AgentCommanderAskerOptions {
+  /** The agent-commander `agent` factory; injected so tests need no browser or CLI. */
+  agent: (options: Record<string, unknown>) => {
+    start: (options?: Record<string, unknown>) => Promise<unknown>;
+    stop: (options?: Record<string, unknown>) => Promise<unknown>;
+  };
+  /** Agent tool name: 'claude', 'codex', 'opencode', 'qwen', 'gemini', or 'agent'. */
+  tool: string;
+  workingDirectory?: string;
+  model?: string;
+  readOnly?: boolean;
+  /** Isolation mode: 'none', 'screen', or 'docker'. */
+  isolation?: string;
+  timeoutMs?: number;
+  closeTimeoutMs?: number;
+}
+
+/**
+ * Creates an `ask` function backed by an injected agent-commander factory.
+ * Each prompt is one detached agent run collected with `stop`.
+ */
+export declare function createAgentCommanderAsker(
+  options: AgentCommanderAskerOptions
+): AgentCommanderSession;
+
+/**
+ * Launches a real agent session. Requires the optional agent-commander
+ * dependency (Node 22 or later), imported lazily.
+ */
+export declare function launchAgentCommanderSession(
+  options?: Omit<AgentCommanderAskerOptions, 'agent'>
+): Promise<AgentCommanderSession>;
+
+/** Error for Telegram Bot API responses with `ok: false`. */
+export declare class TelegramApiError extends Error {
+  statusCode?: number;
+  errorCode?: number;
+  retryAfter?: number;
+  constructor(
+    message: string,
+    details?: {
+      statusCode?: number;
+      errorCode?: number;
+      retryAfter?: number;
+      cause?: unknown;
+    }
+  );
+}
+
+/** Splits text into chunks Telegram accepts as a single message. */
+export declare function splitTelegramText(
+  text: string,
+  maxLength?: number
+): string[];
+
+/** Extracts the text of an incoming Telegram update, or null. */
+export declare function extractUpdateText(update: unknown): string | null;
+
+/** Options accepted by createTelegramClient. */
+export interface TelegramClientOptions {
+  token: string;
+  fetch?: typeof fetch;
+  baseUrl?: string;
+}
+
+/** Client for the Telegram Bot API over fetch. */
+export interface TelegramClient {
+  request: (
+    method: string,
+    params?: Record<string, unknown>
+  ) => Promise<unknown>;
+  getUpdates: (options?: {
+    offset?: number;
+    limit?: number;
+    timeout?: number;
+    allowedUpdates?: string[];
+  }) => Promise<unknown[]>;
+  sendMessage: (options: {
+    chatId: number | string;
+    text: string;
+    replyToMessageId?: number;
+  }) => Promise<unknown>;
+  sendChatAction: (options: {
+    chatId: number | string;
+    action?: string;
+  }) => Promise<unknown>;
+  setWebhook: (options?: {
+    url?: string;
+    secretToken?: string;
+    allowedUpdates?: string[];
+  }) => Promise<unknown>;
+  deleteWebhook: (options?: {
+    dropPendingUpdates?: boolean;
+  }) => Promise<unknown>;
+}
+
+/** Creates a dependency-free Telegram Bot API client. */
+export declare function createTelegramClient(
+  options: TelegramClientOptions
+): TelegramClient;
+
+/** Options accepted by createTelegramBot. */
+export interface TelegramBotOptions {
+  token?: string;
+  complete: (
+    text: string,
+    update: unknown
+  ) => Promise<string | { content: string }>;
+  client?: TelegramClient;
+  pollTimeout?: number;
+  allowedUpdates?: string[];
+  backoffMs?: number;
+  onError?: (error: Error, update: unknown) => void;
+}
+
+/** Telegram bot with long-polling and single-update processing. */
+export interface TelegramBot {
+  start: () => Promise<void>;
+  stop: () => void;
+  processUpdate: (update: unknown) => Promise<string | null>;
+  client: TelegramClient;
+}
+
+/** Creates the Telegram bot that answers messages through an injected `complete`. */
+export declare function createTelegramBot(
+  options: TelegramBotOptions
+): TelegramBot;
+
+/** Options accepted by createTelegramWebhookHandler. */
+export interface TelegramWebhookHandlerOptions {
+  token?: string;
+  complete: (
+    text: string,
+    update: unknown
+  ) => Promise<string | { content: string }>;
+  secretToken?: string;
+  client?: TelegramClient;
+  onError?: (error: Error, update: unknown) => void;
+}
+
+/** Webhook handler for Telegram push deployments. */
+export interface TelegramWebhookHandler {
+  handleUpdate: (
+    update: unknown,
+    context?: { headers?: Record<string, string> }
+  ) => Promise<{ ok: boolean }>;
+  setWebhook: (options?: {
+    url?: string;
+    secretToken?: string;
+    allowedUpdates?: string[];
+  }) => Promise<unknown>;
+  deleteWebhook: (options?: {
+    dropPendingUpdates?: boolean;
+  }) => Promise<unknown>;
+}
+
+/** Creates a webhook handler that verifies the secret token and processes updates. */
+export declare function createTelegramWebhookHandler(
+  options: TelegramWebhookHandlerOptions
+): TelegramWebhookHandler;
+
+/** Options accepted by createGatewayBotComplete. */
+export interface GatewayBotCompleteOptions {
+  registry: unknown;
+  model: string;
+  fallbacks?: string[];
+  systemPrompt?: string;
+}
+
+/** Builds the `complete` function that answers bot messages through a registry. */
+export declare function createGatewayBotComplete(
+  options: GatewayBotCompleteOptions
+): (text: string) => Promise<string>;
+
 /** Error thrown for client requests that cannot be served. */
 export declare class ChatRequestError extends Error {
   status: number;
