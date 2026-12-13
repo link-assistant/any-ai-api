@@ -4,9 +4,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Verified against the action tag's support/versions table, without network in CI:
-// https://github.com/zizmorcore/zizmor-action/blob/v0.6.4/support/versions
-const supportedZizmor = { 'v0.6.4': '1.30.1' };
+// Verified against the lock table shipped inside the action tag, without
+// network in CI:
+// https://github.com/zizmorcore/zizmor-action/tree/v0.9.2/support/locks
+const supportedZizmor = { 'v0.9.2': '1.30.1' };
 
 export function checkWorkflowPolicy(text) {
   const errors = [];
