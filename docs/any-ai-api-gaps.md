@@ -213,9 +213,11 @@ They are listed so a later PR can pick them up without re-analysis.
 9. **Links Notation where possible (issue #7).** Configuration files accept
    `.lino` documents through a small dependency-free reader/writer
    (`src/links-notation.js`) that speaks the indented-object subset emitted by
-   `lino-objects-codec`. The other stack runtime components (link stores,
-   `lino-arguments`, `lino-i18n`) target Formal AI's knowledge-store product
-   and would add dependencies the stateless gateway does not take.
+   `lino-objects-codec`. `lino-arguments` backs the release scripts as a
+   pinned devDependency, and browser-commander pulls `command-stream` from the
+   stack. The remaining components (link stores, `lino-i18n`) target Formal
+   AI's knowledge-store product and would add runtime dependencies the
+   stateless gateway does not take.
 10. **Bun-first for development, npm for the package declaration.** Dev and
     test commands are Bun-first (`bun test --timeout 30000`, `bunfig.toml`
     points the test root at `./tests`), while `devEngines.packageManager`
