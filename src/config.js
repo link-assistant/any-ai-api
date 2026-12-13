@@ -119,9 +119,9 @@ export function createProviderFromConfig(entry, { env = {}, fetch } = {}) {
       fetch,
     });
   }
-  if (kind === 'web-access') {
+  if (kind === 'web-access' || kind === 'telegram' || kind === 'agent') {
     throw new TypeError(
-      'web-access providers need an ask function and cannot be created from JSON; construct them in code'
+      `${kind} providers need an ask function and cannot be created from JSON; construct them in code`
     );
   }
   if (kind === 'catalog') {

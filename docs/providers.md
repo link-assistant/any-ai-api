@@ -113,6 +113,35 @@ The `web-access` provider answers through an injected `ask` function, paired
 with `launchWebAccessSession` to drive a real browser via
 [browser-commander](https://www.npmjs.com/package/browser-commander). It is
 never created by environment discovery. See the README for site descriptors
-and the terms-of-service warning. Telegram chats can be reached the same way:
-drive Telegram Web in a logged-in browser session and use its composer and
-message selectors as the site descriptor.
+(`SITE_DESCRIPTORS`, including the shipped `alice` descriptor) and the
+terms-of-service warning.
+
+### Telegram
+
+Telegram is served in both directions:
+
+- **Bot front end** (`createTelegramBot`, `src/telegram.js`): a
+  dependency-free Telegram Bot API client (long polling or webhook) that
+  turns a Telegram chat into a front end for the registered providers.
+- **Web session for popular bots** (`launchTelegramSession`,
+  `src/providers/telegram-session.js`): Telegram bots cannot message other
+  bots, so reaching a popular AI bot programmatically requires a user
+  account. The session drives Telegram Web in a logged-in browser session.
+  Options: `chat` (peer id, username, or t.me link), `selectors` (overrides
+  for `TELEGRAM_SELECTORS`: `composer`, `chatEntry`, `answer`, `webUrl`),
+  `readyTimeout` (the QR-login window), `answerTimeout`, `minNew` (default 2:
+  the prompt plus one reply), and `openChat` (custom chat-opening step). The
+  default selectors are best-effort and overridable; Telegram Web markup
+  changes frequently.
+
+### Agent CLIs
+
+`launchAgentCommanderSession` serves CLI coding agents (Claude Code, Codex,
+OpenCode, Qwen Code, Gemini CLI, `agent`) through the same API via
+[agent-commander](https://github.com/link-assistant/agent-commander), an
+optional dependency imported lazily (it requires Node 22+; the core stays on
+Node 20). Options: `tool`, `workingDirectory`, `model`, `readOnly`,
+`isolation`, `timeoutMs`, `closeTimeoutMs`. Compose the session's `ask` with
+`createWebAccessProvider` to serve it as a model. Agent CLIs authenticate
+with your own accounts and quotas — keep volumes low and prefer official API
+access whenever a key or free tier is available.

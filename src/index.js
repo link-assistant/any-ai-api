@@ -62,9 +62,21 @@ export {
 } from './providers/registry.js';
 export { createWebAccessProvider } from './providers/web-access.js';
 export {
+  SITE_DESCRIPTORS,
+  listSiteDescriptors,
+  resolveSiteDescriptor,
+} from './providers/site-descriptors.js';
+export {
   createBrowserCommanderAsker,
   launchWebAccessSession,
 } from './providers/browser-commander-session.js';
+export {
+  TELEGRAM_SELECTORS,
+  TELEGRAM_WEB_URL,
+  createTelegramAsker,
+  launchTelegramSession,
+  normalizeTelegramChat,
+} from './providers/telegram-session.js';
 export {
   createAgentCommanderAsker,
   launchAgentCommanderSession,

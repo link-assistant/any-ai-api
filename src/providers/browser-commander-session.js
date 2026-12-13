@@ -26,6 +26,8 @@
  * access whenever a key or free tier is available.
  */
 
+import { resolveSiteDescriptor } from './site-descriptors.js';
+
 const DEFAULT_READY_TIMEOUT = 120000;
 const DEFAULT_ANSWER_TIMEOUT = 60000;
 const POLL_INTERVAL_MS = 250;
@@ -61,6 +63,11 @@ function assertSite(site) {
       'site.answer (selector) or site.readAnswer (function) is required'
     );
   }
+  if (site.minNew !== undefined) {
+    if (!Number.isInteger(site.minNew) || site.minNew < 1) {
+      throw new TypeError('site.minNew must be an integer >= 1');
+    }
+  }
 }
 
 /**
@@ -74,7 +81,7 @@ function assertSite(site) {
  *
  * @param {object} options
  * @param {object} options.commander - browser-commander commander for the page
- * @param {object} options.site - Site descriptor: `url`, `composer`, optional `submit` (a selector to click, or `'enter'` to press the Enter key), and either `answer` (selector for the newest assistant message) or `readAnswer` (custom extractor)
+ * @param {object} options.site - Site descriptor: `url`, `composer`, optional `submit` (a selector to click, or `'enter'` to press the Enter key), either `answer` (selector for the newest assistant message) or `readAnswer` (custom extractor), and optional `minNew` (how many new matches to wait for before reading; sites that echo the prompt into the answer selector need 2)
  * @param {number} [options.site.readyTimeout] - Ms to wait for the composer (default 120000)
  * @param {number} [options.site.answerTimeout] - Ms to wait for a new answer (default 60000)
  * @returns {{ ask: (prompt: string) => Promise<string>, open: () => Promise<void> }} Session with an `ask` function and an explicit `open`
@@ -109,6 +116,7 @@ export function createBrowserCommanderAsker({ commander, site }) {
     submit,
     answer,
     readAnswer,
+    minNew = 1,
     readyTimeout = DEFAULT_READY_TIMEOUT,
     answerTimeout = DEFAULT_ANSWER_TIMEOUT,
   } = site;
@@ -136,7 +144,7 @@ export function createBrowserCommanderAsker({ commander, site }) {
     const deadline = Date.now() + answerTimeout;
     for (;;) {
       const total = await countAnswers();
-      if (total > baseline) {
+      if (total >= baseline + minNew) {
         const text = await commander.evaluate({
           fn: readNewestText,
           args: [answer, total - 1],
@@ -147,7 +155,7 @@ export function createBrowserCommanderAsker({ commander, site }) {
       }
       if (Date.now() >= deadline) {
         throw new Error(
-          `timed out after ${answerTimeout}ms waiting for a new answer matching "${answer}"`
+          `timed out after ${answerTimeout}ms waiting for ${minNew} new answer${minNew === 1 ? '' : 's'} matching "${answer}"`
         );
       }
       await sleep(POLL_INTERVAL_MS);
@@ -189,7 +197,7 @@ export function createBrowserCommanderAsker({ commander, site }) {
  * browser-commander's launch-restrictions.json.
  *
  * @param {object} [options]
- * @param {object} options.site - Site descriptor passed to createBrowserCommanderAsker
+ * @param {object|string} options.site - Site descriptor object, or the id of a shipped descriptor (see `SITE_DESCRIPTORS`)
  * @param {'playwright'|'puppeteer'} [options.engine] - browser-commander engine (default playwright)
  * @param {string} [options.channel] - Installed Chrome-family channel, e.g. 'chrome' (default chrome)
  * @param {boolean} [options.headless] - Run headlessly (default false; a headed browser is needed for human login/CAPTCHA)
@@ -208,6 +216,7 @@ export async function launchWebAccessSession(options = {}) {
     restrictions = ['basic-password-store'],
     verbose = false,
   } = options;
+  const resolvedSite = resolveSiteDescriptor(site);
   // The specifier is held in a variable so bundlers cannot analyze the
   // dynamic import: browser-commander is an optional dependency, and a
   // static specifier would make bundlers (Vite/Rollup) fail to build any
@@ -223,6 +232,6 @@ export async function launchWebAccessSession(options = {}) {
     verbose,
   });
   const commander = browserCommander.makeBrowserCommander({ page, verbose });
-  const asker = createBrowserCommanderAsker({ commander, site });
+  const asker = createBrowserCommanderAsker({ commander, site: resolvedSite });
   return { ...asker, page, close, commander };
 }
