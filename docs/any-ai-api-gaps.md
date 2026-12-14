@@ -213,9 +213,11 @@ They are listed so a later PR can pick them up without re-analysis.
 9. **Links Notation where possible (issue #7).** Configuration files accept
    `.lino` documents through a small dependency-free reader/writer
    (`src/links-notation.js`) that speaks the indented-object subset emitted by
-   `lino-objects-codec`. The other stack runtime components (link stores,
-   `lino-arguments`, `lino-i18n`) target Formal AI's knowledge-store product
-   and would add dependencies the stateless gateway does not take.
+   `lino-objects-codec`. `lino-arguments` backs the release scripts as a
+   pinned devDependency, and browser-commander pulls `command-stream` from the
+   stack. The remaining components (link stores, `lino-i18n`) target Formal
+   AI's knowledge-store product and would add runtime dependencies the
+   stateless gateway does not take.
 10. **Bun-first for development, npm for the package declaration.** Dev and
     test commands are Bun-first (`bun test --timeout 30000`, `bunfig.toml`
     points the test root at `./tests`), while `devEngines.packageManager`
@@ -229,21 +231,22 @@ They are listed so a later PR can pick them up without re-analysis.
 
 ## 5. Issue #7 requirements map
 
-| Requirement (issue #7)                                         | Status      | Where                                                                                                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OpenAI-compatible API: chat completions and responses          | Delivered   | `src/server.js`, `src/chat-completion.js`, `src/responses.js`                                                                                                                                                                                                                         |
-| Industry-leading OpenAI standards, starting with chats         | Delivered   | Chat completions first; responses, embeddings, models, health added                                                                                                                                                                                                                   |
-| Free/paid website access (DeepSeek, Yandex Alice, and similar) | Delivered   | `web-access` provider + `launchWebAccessSession` (browser-commander)                                                                                                                                                                                                                  |
-| Use browser-commander for web-based access                     | Delivered   | `src/providers/browser-commander-session.js`                                                                                                                                                                                                                                          |
-| Telegram bots with free/paid access via Telegram               | Partial     | Reachable today through web-access (drive Telegram Web in a logged-in session; documented in `docs/providers.md`). A dedicated bot provider is undelivered: it needs a Telegram dependency and long-poll/webhook handling, which conflicts with the dependency-free core (decision 3) |
-| Build on agent-commander                                       | Undelivered | `agent-commander` requires newer engine versions than this package supports (Node >= 20) and would add a runtime dependency (decision 3). Recorded for a later PR                                                                                                                     |
-| Use the formal-ai associative technology stack where possible  | Partial     | Links Notation `.lino` config files delivered dependency-free (decision 9); other stack components deferred with rationale                                                                                                                                                            |
-| Warn that some products' terms prevent API use                 | Delivered   | README ToS warning blocks; `docs/providers.md` repeats them                                                                                                                                                                                                                           |
-| Always recommend direct API access when available              | Delivered   | README guidance blocks; catalog metadata (`docs`, `freeTier`) surfaced by `--list-providers` and `docs/providers.md`                                                                                                                                                                  |
-| Serve students and small businesses on little money            | Delivered   | Free-tier flags in the catalog, local-provider presets, offline echo provider                                                                                                                                                                                                         |
+| Requirement (issue #7)                                         | Status    | Where                                                                                                                                                                                                                                                                                                                               |
+| -------------------------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI-compatible API: chat completions and responses          | Delivered | `src/server.js`, `src/chat-completion.js`, `src/responses.js`                                                                                                                                                                                                                                                                       |
+| Industry-leading OpenAI standards, starting with chats         | Delivered | Chat completions first; responses, embeddings, models, health added                                                                                                                                                                                                                                                                 |
+| Free/paid website access (DeepSeek, Yandex Alice, and similar) | Delivered | `web-access` provider + `launchWebAccessSession` (browser-commander)                                                                                                                                                                                                                                                                |
+| Use browser-commander for web-based access                     | Delivered | `src/providers/browser-commander-session.js`                                                                                                                                                                                                                                                                                        |
+| Telegram bots with free/paid access via Telegram               | Delivered | Both directions ship: `src/telegram.js` (dependency-free Bot API front end, long-polling + webhook) turns a Telegram chat into a gateway front, and `src/providers/telegram-session.js` drives Telegram Web through a logged-in user session — the only way to reach popular AI bots, since Telegram bots cannot message other bots |
+| Build on agent-commander                                       | Delivered | `src/providers/agent-commander-session.js` serves agent CLIs through the same API; `agent-commander` is an optional dependency imported lazily (Node 22+), so the Node 20 dependency-free core stays intact (decision 3)                                                                                                            |
+| Use the formal-ai associative technology stack where possible  | Delivered | Links Notation `.lino` config files delivered dependency-free (decision 9); the remaining stack components target Formal AI's knowledge-store product and are scoped out for this stateless gateway, with rationale                                                                                                                 |
+| Warn that some products' terms prevent API use                 | Delivered | README ToS warning blocks; `docs/providers.md` repeats them                                                                                                                                                                                                                                                                         |
+| Always recommend direct API access when available              | Delivered | README guidance blocks; catalog metadata (`docs`, `freeTier`) surfaced by `--list-providers` and `docs/providers.md`                                                                                                                                                                                                                |
+| Serve students and small businesses on little money            | Delivered | Free-tier flags in the catalog, local-provider presets, offline echo provider                                                                                                                                                                                                                                                       |
 
-Undelivered items are recorded here and in the README roadmap so the work can
-resume without re-deriving the rationale.
+Every requirement above is delivered; items explicitly scoped out (section 3)
+are recorded with rationale so a later PR can pick them up without
+re-analysis.
 
 ## 6. Implementation checklist
 
@@ -276,6 +279,18 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
 - [x] `src/providers/echo.js` — content parts, streaming, deterministic
       embeddings.
 - [x] `src/providers/web-access.js` — content parts, streaming fallback.
+- [x] `src/providers/site-descriptors.js` — shipped, live-verified site
+      descriptors (`alice`) and `resolveSiteDescriptor` id resolution.
+- [x] `src/providers/browser-commander-session.js` — injected-commander
+      asker with `minNew` answer waiting; `launchWebAccessSession` accepts
+      descriptor ids or objects.
+- [x] `src/providers/telegram-session.js` — Telegram Web session: chat
+      normalization, overridable selectors, custom `openChat`, injected
+      commander for tests.
+- [x] `src/telegram.js` — dependency-free Telegram Bot API client with
+      long-polling and webhook loops (PR #10).
+- [x] `src/providers/agent-commander-session.js` — agent-CLI session with
+      lazily imported optional dependency (PR #10).
 
 ### Server and configuration
 
@@ -319,6 +334,12 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
 - [x] Catalog/config: env discovery, local opt-in, JSON config validation.
 - [x] Links Notation: reader, writer, round-trip, `.lino` config loading.
 - [x] CLI: help, provider list, missing configuration.
+- [x] Site descriptors: shipped descriptors, id resolution, prototype-key
+      rejection.
+- [x] Telegram Web session: chat normalization, ask flow with an injected
+      commander, `minNew` waiting, selector overrides, custom `openChat`.
+- [x] Browser asker `minNew` answer waiting and descriptor-id sessions;
+      `telegram`/`agent` config kinds give construct-in-code errors.
 - [x] `npm test`, `npm run lint`, `npm run format:check`,
       `npm run check:duplication`, and `bun test` all green (final gate);
       the full CI pipeline (test matrix, CodeQL, links, changeset) is green
@@ -330,7 +351,7 @@ Status legend: `[x]` done on this branch, `[~]` drafted, `[ ]` remaining.
 # Branch and clone state
 git clone https://github.com/link-assistant/any-ai-api.git
 cd any-ai-api
-git checkout feature/any-ai-api-provider-expansion
+git checkout feature/issue-7-web-access-completion
 npm install            # or: bun install
 npm test               # node --test --test-timeout=30000 tests/*.test.js
 npm run lint

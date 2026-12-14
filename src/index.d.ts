@@ -380,6 +380,8 @@ export interface WebAccessSite {
   /** Selector matching assistant messages; the newest match is read. Pages that replace messages instead of appending them should use readAnswer. */
   answer?: string;
   readAnswer?: (commander: unknown) => Promise<string>;
+  /** How many new matches to wait for before reading; sites that echo the prompt into the answer selector need 2. Default 1. */
+  minNew?: number;
   readyTimeout?: number;
   answerTimeout?: number;
 }
@@ -406,7 +408,8 @@ export declare function createBrowserCommanderAsker(
 
 /** Options accepted by launchWebAccessSession. */
 export interface LaunchWebAccessSessionOptions {
-  site: WebAccessSite;
+  /** Site descriptor object, or the id of a shipped descriptor (see SITE_DESCRIPTORS). */
+  site: WebAccessSite | string;
   engine?: 'playwright' | 'puppeteer';
   channel?: string;
   headless?: boolean;
@@ -431,6 +434,85 @@ export interface WebAccessSession extends BrowserCommanderAsker {
 export declare function launchWebAccessSession(
   options?: LaunchWebAccessSessionOptions
 ): Promise<WebAccessSession>;
+
+/** Site descriptors shipped with this package, keyed by the id a session accepts. */
+export declare const SITE_DESCRIPTORS: Readonly<Record<string, WebAccessSite>>;
+
+/** Lists the ids of the shipped site descriptors. */
+export declare function listSiteDescriptors(): string[];
+
+/** Resolves a session `site` option: a shipped descriptor id, or a descriptor object passed through. */
+export declare function resolveSiteDescriptor(
+  site: WebAccessSite | string
+): WebAccessSite;
+
+/** Telegram Web app URL the session opens. */
+export declare const TELEGRAM_WEB_URL: string;
+
+/** Best-effort Telegram Web selectors; every entry is overridable through the `selectors` option. */
+export declare const TELEGRAM_SELECTORS: Readonly<{
+  composer: string;
+  chatEntry: string;
+  answer: string;
+}>;
+
+/** Normalizes a chat reference (peer id, username, or t.me link) into a value safe to embed in a selector. */
+export declare function normalizeTelegramChat(chat: string | number): string;
+
+/** Options accepted by createTelegramAsker. */
+export interface TelegramAskerOptions {
+  commander: unknown;
+  /** Peer id, username, or t.me link of the bot/chat to talk to. */
+  chat: string | number;
+  /** Overrides for TELEGRAM_SELECTORS (`composer`, `chatEntry`, `answer`, `webUrl`). */
+  selectors?: Partial<Record<string, string>>;
+  readyTimeout?: number;
+  answerTimeout?: number;
+  /** New messages to wait for before reading; default 2 (the prompt plus one reply). */
+  minNew?: number;
+  /** Custom chat-opening step, e.g. search-based navigation for chats missing from the list. */
+  openChat?: (commander: unknown, chat: string) => Promise<void>;
+}
+
+/** Session returned by createTelegramAsker. */
+export type TelegramAsker = BrowserCommanderAsker;
+
+/**
+ * Creates an `ask` function that drives Telegram Web through an injected
+ * browser-commander commander. Telegram forbids bots messaging other bots, so
+ * a user account's web client is the way to reach popular AI bots; a human
+ * completes the QR login once in the headed window. Automating Telegram and
+ * the bots inside it can violate terms of service — keep volumes low and
+ * prefer official APIs.
+ */
+export declare function createTelegramAsker(
+  options: TelegramAskerOptions
+): TelegramAsker;
+
+/** Options accepted by launchTelegramSession. */
+export interface LaunchTelegramSessionOptions extends Omit<
+  TelegramAskerOptions,
+  'commander'
+> {
+  engine?: 'playwright' | 'puppeteer';
+  channel?: string;
+  headless?: boolean;
+  userDataDir?: string;
+  restrictions?: string[];
+  verbose?: boolean;
+}
+
+/** Session returned by launchTelegramSession. */
+export type TelegramSession = WebAccessSession;
+
+/**
+ * Launches a real browser and returns a Telegram session. Requires the
+ * optional browser-commander dependency, imported lazily. The QR login needs
+ * a headed window; a persistent userDataDir keeps the login afterwards.
+ */
+export declare function launchTelegramSession(
+  options: LaunchTelegramSessionOptions
+): Promise<TelegramSession>;
 
 /** Session returned by the agent-commander asker: one `ask` function. */
 export interface AgentCommanderSession {
